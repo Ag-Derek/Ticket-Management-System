@@ -14,8 +14,10 @@
 // - Resolution is met if the ticket was (most recently) resolved by its due
 //   time.
 
-// Minutes per target. The labels are what sla_summary shows; db/schema.sql's
-// one-time backfill repeats these minute values, so keep the two in step.
+// Minutes per target. The labels are what sla_summary shows.
+// db/migrations/001_baseline.sql's backfill copied these minute values for
+// tickets created before the SLA clock existed. It has already run, so
+// changing these doesn't need a change there.
 const SLA_BY_PRIORITY = {
   Critical: { resolutionMinutes: 4 * 60, resolution: '4 hrs' },
   High: { resolutionMinutes: 8 * 60, resolution: '8 hrs' },
