@@ -38,16 +38,66 @@ pool.on('error', (err) => {
   console.error('Unexpected Postgres pool error:', err);
 });
 
-const SCHEMA_PATH = path.join(__dirname, 'schema.sql');
+// Versioned migrations. Each file in db/migrations runs once, in filename
+// order, and is recorded in schema_migrations under its name without ".sql"
+// (001_baseline etc.).
+//
+// To change the schema, add a new file with the next number, such as
+// 002_add_ticket_tags.sql. Never edit a file that has already been applied:
+// databases that ran it won't run it again, so the edit would only reach new
+// databases. A file doesn't need to be safe to repeat, so renames, drops and
+// one-off data fixes are fine.
+const MIGRATIONS_DIR = path.join(__dirname, 'migrations');
+const MIGRATION_FILE_RE = /^\d+_[\w-]+\.sql$/;
 
-// Applies schema.sql on boot — every statement uses CREATE TABLE/INDEX IF
-// NOT EXISTS, so this is safe to re-run and doubles as the migration path
-// for a fresh database. pool.query() with no parameters uses Postgres's
-// simple query protocol, which (unlike a parameterized query) allows
-// multiple semicolon-separated statements in one call.
+// Any fixed number works; it only has to be the same in every instance.
+// pg_advisory_xact_lock is released with its transaction, so it also works
+// through Supabase's transaction-mode pooler.
+const MIGRATION_LOCK_KEY = '7348210001';
+
+function listMigrations() {
+  return fs.readdirSync(MIGRATIONS_DIR)
+    .filter((file) => MIGRATION_FILE_RE.test(file))
+    .sort()
+    .map((file) => ({ name: file.replace(/\.sql$/, ''), file: path.join(MIGRATIONS_DIR, file) }));
+}
+
+// Kept under this name so seed.js, scripts/backup.js and
+// db/migrate-to-postgres.js keep calling it as before. Runs each unapplied
+// migration in its own transaction together with its schema_migrations row,
+// so a failing file leaves nothing behind and is tried again on the next
+// call. The lock plus the second "already applied?" check stop two
+// instances booting at once from both running the same file.
+//
+// client.query() with no parameters uses Postgres's simple query protocol,
+// which (unlike a parameterized query) allows a file of several
+// semicolon-separated statements in one call.
 async function ensureSchema() {
-  const schema = fs.readFileSync(SCHEMA_PATH, 'utf8');
-  await pool.query(schema);
+  await withTransaction(async (client) => {
+    await client.query('SELECT pg_advisory_xact_lock($1)', [MIGRATION_LOCK_KEY]);
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS schema_migrations (
+        name        TEXT PRIMARY KEY,
+        applied_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+      )`);
+  });
+
+  const { rows } = await pool.query('SELECT name FROM schema_migrations');
+  const applied = new Set(rows.map((r) => r.name));
+
+  for (const { name, file } of listMigrations()) {
+    if (applied.has(name)) continue;
+    const sql = fs.readFileSync(file, 'utf8');
+    const ran = await withTransaction(async (client) => {
+      await client.query('SELECT pg_advisory_xact_lock($1)', [MIGRATION_LOCK_KEY]);
+      const done = await client.query('SELECT 1 FROM schema_migrations WHERE name = $1', [name]);
+      if (done.rowCount) return false;
+      await client.query(sql);
+      await client.query('INSERT INTO schema_migrations (name) VALUES ($1)', [name]);
+      return true;
+    });
+    if (ran) console.log(`Applied migration ${name}`);
+  }
 }
 
 // Runs `fn` against a single checked-out client inside BEGIN/COMMIT —

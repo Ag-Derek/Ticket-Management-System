@@ -4,8 +4,9 @@
 // references a record.
 //
 // Run once, by hand, after DATABASE_URL is set in .env and the Postgres
-// schema has been created (db/connection.js's ensureSchema() runs that
-// automatically the first time the server boots against DATABASE_URL):
+// schema has been created (db/connection.js's ensureSchema() applies
+// db/migrations automatically the first time the server boots against
+// DATABASE_URL, and this script calls it too):
 //   node db/migrate-to-postgres.js
 //
 // Safe to re-run against an EMPTY Postgres database only — it does not
