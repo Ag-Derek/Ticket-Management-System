@@ -136,6 +136,11 @@
       <div class="card-panel wide ticket-history" id="ticketHistory" style="display:none;">
         <h3>Your tickets</h3>
         <p class="lead" style="margin:0 0 16px;font-size:12.5px;">Click a ticket to view its full details above.</p>
+        <div class="filter-row portal-tabs" role="group" aria-label="Show tickets">
+          <button class="filter-chip portal-tab active" data-portal-tab="open" type="button" aria-pressed="true">Open</button>
+          <button class="filter-chip portal-tab" data-portal-tab="closed" type="button" aria-pressed="false">Closed</button>
+          <button class="filter-chip portal-tab" data-portal-tab="all" type="button" aria-pressed="false">All</button>
+        </div>
         <div class="queue-search-row" id="portalQueueSearchRow">
           <div class="field search-field" style="margin-bottom:0;">
             <input type="text" id="portalQueueSearchInput" class="queue-search-input" placeholder="Search by ticket #, subject, or product">

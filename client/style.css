@@ -588,6 +588,7 @@ h1.display{
 }
 .filter-chip:hover{border-color:var(--blue-2);}
 .filter-chip.active{background:var(--ink);color:#fff;border-color:var(--ink);}
+.portal-tabs{margin-bottom:12px;}
 .action-row{display:flex;gap:10px;flex-wrap:wrap;margin-top:4px;}
 .btn-amber.btn-inline,.btn-ghost.btn-inline{width:auto;margin-top:0;padding:12px 22px;}
 .btn-ghost:disabled,.btn-amber:disabled{opacity:.45;cursor:not-allowed;}
