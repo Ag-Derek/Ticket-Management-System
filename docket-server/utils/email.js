@@ -47,11 +47,22 @@ function layoutHtml(bodyHtml) {
   );
 }
 
-async function sendEmail({ to, subject, text, html }) {
+// attachments: optional [{ filename, content }], content a Buffer or string.
+// timeoutMs: optional, for sends with a large attachment to upload.
+async function sendEmail({ to, subject, text, html, attachments, timeoutMs = SEND_TIMEOUT_MS }) {
   if (html) html = layoutHtml(html);
   if (!RESEND_API_KEY) {
-    console.warn(`[email] RESEND_API_KEY not set — NOT sending. To: ${to} | Subject: ${subject}\n${text}`);
+    const files = attachments ? ` | Attachments: ${attachments.map((a) => a.filename).join(', ')}` : '';
+    console.warn(`[email] RESEND_API_KEY not set — NOT sending. To: ${to} | Subject: ${subject}${files}\n${text}`);
     return;
+  }
+
+  const payload = { from: EMAIL_FROM, to: [to], subject, text, html };
+  if (attachments && attachments.length) {
+    payload.attachments = attachments.map(({ filename, content }) => ({
+      filename,
+      content: Buffer.from(content).toString('base64')
+    }));
   }
 
   // Callers wait on this (the sign-in page shows a spinner while a code is
@@ -64,12 +75,12 @@ async function sendEmail({ to, subject, text, html }) {
         Authorization: `Bearer ${RESEND_API_KEY}`,
         'Content-Type': 'application/json'
       },
-      body: JSON.stringify({ from: EMAIL_FROM, to: [to], subject, text, html }),
-      signal: AbortSignal.timeout(SEND_TIMEOUT_MS)
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(timeoutMs)
     });
   } catch (err) {
     if (err.name === 'TimeoutError') {
-      throw new Error(`Resend send timed out after ${SEND_TIMEOUT_MS / 1000}s`);
+      throw new Error(`Resend send timed out after ${timeoutMs / 1000}s`);
     }
     throw err;
   }
@@ -128,4 +139,8 @@ function quoteHtml(text) {
   return `<blockquote style="margin:0 0 16px;padding:10px 14px;background:#F7F8FA;border-left:3px solid ${ACCENT};border-radius:4px;white-space:pre-wrap">${escapeHtml(text)}</blockquote>`;
 }
 
-module.exports = { sendEmail, escapeHtml, appLink, greetingFor, buttonHtml, detailRowsHtml, quoteHtml, MUTED };
+// False when emails are only printed to the console (no RESEND_API_KEY
+// outside production). Jobs that delete data once it's emailed check this.
+const canSendEmail = Boolean(RESEND_API_KEY);
+
+module.exports = { sendEmail, canSendEmail, escapeHtml, appLink, greetingFor, buttonHtml, detailRowsHtml, quoteHtml, MUTED };
