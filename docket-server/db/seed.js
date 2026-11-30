@@ -37,7 +37,7 @@ async function seedAdmin() {
   );
 
   // Credentials live in auth_credentials, not on admins directly — see
-  // db/schema.sql. ON CONFLICT against the (owner_type, owner_id) unique
+  // db/migrations/001_baseline.sql. ON CONFLICT against the (owner_type, owner_id) unique
   // constraint keeps this safe to re-run.
   if (initialPassword) {
     if (initialPassword.length < 12) {

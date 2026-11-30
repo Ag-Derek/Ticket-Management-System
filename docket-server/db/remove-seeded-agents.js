@@ -10,7 +10,7 @@
 //
 // Safe by default: an agent with tickets still assigned to them is
 // SKIPPED, not deleted (tickets.assigned_agent_id references agents(id),
-// and schema.sql turns on foreign key enforcement, so a hard delete would
+// and the schema enforces that foreign key, so a hard delete would
 // fail anyway — this just explains why up front instead of throwing).
 // Pass --force to unassign those tickets first (bumping them back to
 // Created, same as the "Unassigned" case in PATCH /:id/assign — unless
