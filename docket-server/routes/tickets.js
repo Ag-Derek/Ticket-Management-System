@@ -59,7 +59,7 @@ function canTransition(from, to) {
 // - attachment_count is the customer-visible count: creation-time
 //   attachments always count; chat attachments only count if they were
 //   posted on a public comment. ticket_attachments enforces ticket_id XOR
-//   comment_id (see schema.sql), so a comment's attachment is reached
+//   comment_id (see db/migrations/001_baseline.sql), so a comment's attachment is reached
 //   through comment_id -> ticket_comments.ticket_id.
 // - attachments is creation-time attachments only — chat attachments travel
 //   with their comment instead (see comments.js). stored_path is never sent

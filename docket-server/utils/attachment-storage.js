@@ -178,7 +178,7 @@ async function uploadIncomingAttachments(ticketId, items) {
 // Inserts the rows for already-uploaded attachments, inside the caller's
 // transaction. `parent` is exactly one of { ticketId } or { commentId } —
 // ticket_attachments' CHECK constraint requires one and only one (see
-// schema.sql); a comment's attachment reaches its ticket through
+// db/migrations/001_baseline.sql); a comment's attachment reaches its ticket through
 // comment_id -> ticket_comments.ticket_id.
 async function insertAttachmentRows(client, parent, attachments) {
   for (const a of attachments) {
