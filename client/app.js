@@ -2321,6 +2321,57 @@ document.addEventListener('DOMContentLoaded', function () {
     var portalQueueClearFilters = document.getElementById('portalQueueClearFilters');
     var portalSearchQuery = '', portalStatusFilter = '', portalCategoryFilter = '';
 
+    // Open / Closed / All tabs (#87). Open is the default so tickets still in
+    // progress aren't buried under a client's history. Resolved counts as
+    // open: it's waiting on the client to confirm or reopen.
+    var portalTabButtons = document.querySelectorAll('.portal-tab');
+    var portalTab = 'open';
+
+    function inPortalTab(t) {
+      if (portalTab === 'open') return t.status !== 'Closed';
+      if (portalTab === 'closed') return t.status === 'Closed';
+      return true;
+    }
+
+    // Keep the status dropdown consistent with the tab: Open can't pick
+    // Closed, and Closed has only one status so the dropdown is hidden.
+    function syncPortalStatusFilter() {
+      if (!portalQueueStatusFilter) return;
+      Array.prototype.forEach.call(portalQueueStatusFilter.options, function (opt) {
+        var hide = portalTab === 'open' && opt.value === 'Closed';
+        opt.hidden = hide;
+        opt.disabled = hide;
+      });
+      portalQueueStatusFilter.style.display = portalTab === 'closed' ? 'none' : '';
+      var incompatible = portalTab === 'closed' || (portalTab === 'open' && portalStatusFilter === 'Closed');
+      if (incompatible && portalStatusFilter) {
+        portalStatusFilter = '';
+        portalQueueStatusFilter.value = '';
+      }
+    }
+
+    function portalEmptyMessage() {
+      var filtering = portalSearchQuery.trim() || portalStatusFilter || portalCategoryFilter;
+      if (filtering) return 'No tickets match your search or filters.';
+      if (portalTab === 'open') return 'You have no open tickets. Past tickets are under Closed.';
+      if (portalTab === 'closed') return 'You have no closed tickets yet.';
+      return 'No tickets yet.';
+    }
+
+    Array.prototype.forEach.call(portalTabButtons, function (btn) {
+      btn.addEventListener('click', function () {
+        portalTab = btn.getAttribute('data-portal-tab');
+        Array.prototype.forEach.call(portalTabButtons, function (b) {
+          var on = b === btn;
+          b.classList.toggle('active', on);
+          b.setAttribute('aria-pressed', on ? 'true' : 'false');
+        });
+        syncPortalStatusFilter();
+        renderHistoryList();
+      });
+    });
+    syncPortalStatusFilter();
+
     function renderHistoryList() {
       if (!historySection || !historyListEl) return;
       if (!all.length) { historySection.style.display = 'none'; return; }
@@ -2328,6 +2379,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
       var q = portalSearchQuery.trim().toLowerCase();
       var filtered = all.filter(function (t) {
+        if (!inPortalTab(t)) return false;
         if (portalStatusFilter && t.status !== portalStatusFilter) return false;
         if (portalCategoryFilter && t.category !== portalCategoryFilter) return false;
         if (q) {
@@ -2339,7 +2391,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
       historyListEl.innerHTML = '';
       if (!filtered.length) {
-        historyListEl.innerHTML = '<p class="queue-no-results">No tickets match your search or filters.</p>';
+        historyListEl.innerHTML = '<p class="queue-no-results">' + escapeHtml(portalEmptyMessage()) + '</p>';
         return;
       }
 
