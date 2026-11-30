@@ -13,7 +13,7 @@ const db = require('../db/connection');
 const ROLE_TO_READER_TYPE = { user: 'customer', agent: 'agent', admin: 'admin' };
 
 // Comments at or below this id predate unread tracking and count as read
-// (see app_settings in db/schema.sql). It never changes once set, so it's
+// (see app_settings in db/migrations/001_baseline.sql). It never changes once set, so it's
 // cached after the first read.
 let baselineCache = null;
 async function unreadBaseline() {

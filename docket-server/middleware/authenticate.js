@@ -8,7 +8,7 @@
 //
 // The signature alone can't be taken back once issued, so every request
 // also checks `tv` against the owner's current token_version (see
-// db/schema.sql). Bumping that column — revokeSessions() below — signs the
+// db/migrations/001_baseline.sql). Bumping that column — revokeSessions() below — signs the
 // account out everywhere, and a deleted account has no row left to match,
 // so its tokens stop working immediately too.
 //
