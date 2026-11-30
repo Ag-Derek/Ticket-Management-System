@@ -124,7 +124,7 @@ function archiveEmail(rows, retentionDays) {
   const last = isoDate(rows[rows.length - 1].created_at);
   const range = first === last ? first : `${first} to ${last}`;
   const deleteFrom = isoDate(new Date(rows[0].created_at).getTime() + retentionDays * 24 * 60 * 60 * 1000);
-  const count = `${rows.length} audit log entr${rows.length === 1 ? 'y' : 'ies'}`;
+  const count = `${rows.length} audit log ${rows.length === 1 ? 'entry' : 'entries'}`;
   const summary =
     `Attached are ${count} from ${range}. Docket deletes audit log entries ` +
     `${retentionDays} days after they're recorded, so these will be removed from ` +
