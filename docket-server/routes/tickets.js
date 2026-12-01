@@ -18,7 +18,7 @@ const router = express.Router();
 const VALID_CATEGORIES = ['RiskFlow Calibre', 'Symphony', 'Orcaa.ai', 'Credit Studio & Onboard Studio'];
 const VALID_PRIORITIES = ['Low', 'Medium', 'High', 'Critical'];
 
-// Pulled directly from app.js's teamByCategory — the server is now the
+// Pulled directly from the old client-side teamByCategory — the server is now the
 // single source of truth for this (and for SLA targets, see utils/sla.js),
 // so the client no longer needs (or should keep) its own copies.
 const TEAM_BY_CATEGORY = {
@@ -28,7 +28,7 @@ const TEAM_BY_CATEGORY = {
   'Credit Studio & Onboard Studio': 'Credit Studio & Onboard Studio Support'
 };
 
-// Matches app.js's STATUS_TRANSITIONS exactly:
+// Matches STATUS_TRANSITIONS in client/js/pages/agent-dashboard.js exactly:
 // - No entry for 'Created' — a ticket must be assigned before any status
 //   move is available (see /:id/assign).
 // - Resolved -> Closed/Reopened are the *customer's* moves (confirm fix /
@@ -322,7 +322,7 @@ router.get(
 
 // PATCH /api/tickets/:id/assign
 // body: { assigned_agent_id }  — pass null/omit to unassign.
-// Mirrors app.js's reassign handler: claiming an unassigned Created ticket
+// Mirrors the agent dashboard's reassign handler: claiming an unassigned Created ticket
 // bumps it to Assigned; sending it back to Unassigned resets it to Created
 // (unless it's Resolved/Closed, which stays put either way).
 // Admin-only for now.
@@ -340,7 +340,7 @@ router.patch('/:id/assign', requireAuth(['admin']), asyncHandler(async (req, res
   // Resolved means it's sitting with the customer awaiting their confirm-fix/
   // reopen decision, and Closed is the end of the line — swapping the owning
   // agent on either doesn't make sense, same as the agent-side reassign panel
-  // (app.js's canReassign) already refuses to open for these two statuses.
+  // (canReassign in client/js/pages/agent-dashboard.js) already refuses to open for these two statuses.
   if (ticket.status === 'Closed' || ticket.status === 'Resolved') {
     return res.status(400).json({ error: `cannot reassign a ${ticket.status.toLowerCase()} ticket` });
   }
@@ -404,7 +404,7 @@ router.patch('/:id/assign', requireAuth(['admin']), asyncHandler(async (req, res
 // PATCH /api/tickets/:id/status
 // body: { status, resolution_summary?, escalated_to?, escalation_reason?, suggested_agent_id? }
 // Resolving requires resolution_summary; escalating requires both
-// escalated_to and escalation_reason — same hard requirements app.js's
+// escalated_to and escalation_reason — same hard requirements the agent dashboard's
 // resolve/escalate panels enforce client-side.
 //
 // suggested_agent_id is optional and only meaningful on an Escalated

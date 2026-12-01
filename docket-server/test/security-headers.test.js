@@ -6,7 +6,8 @@ const { join } = require('node:path');
 const clientDirectory = join(__dirname, '..', '..', 'client');
 // Normalized so the line-anchored checks also pass on a CRLF (Windows) checkout.
 const headers = readFileSync(join(clientDirectory, '_headers'), 'utf8').replace(/\r\n/g, '\n');
-const app = readFileSync(join(clientDirectory, 'app.js'), 'utf8');
+// API_BASE (the API host the CSP must allow) is set in the shared config module.
+const clientConfig = readFileSync(join(clientDirectory, 'js', 'shared', 'config.js'), 'utf8');
 
 // Splits a CSP header value into { directive: [sources...] } so each rule can
 // be compared exactly instead of by substring (a substring check would let
@@ -36,8 +37,8 @@ test('CSP permits exactly the app dependencies and local attachment previews', (
   assert.ok(policy, 'Content-Security-Policy header is required');
   const directives = parsePolicy(policy);
 
-  const apiOrigin = app.match(/'https:\/\/ticket-management-system-[^']+onrender\.com'/)?.[0].slice(1, -1);
-  assert.ok(apiOrigin, 'Could not determine the API host from client/app.js');
+  const apiOrigin = clientConfig.match(/'https:\/\/ticket-management-system-[^']+onrender\.com'/)?.[0].slice(1, -1);
+  assert.ok(apiOrigin, 'Could not determine the API host from client/js/shared/config.js');
 
   assert.deepEqual(directives, {
     'default-src': ["'self'"],
