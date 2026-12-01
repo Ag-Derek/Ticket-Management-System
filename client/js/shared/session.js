@@ -104,7 +104,7 @@ export function wireSignOutEverywhere(buttonId, signOut) {
 
 // Stores a customer's POST /api/auth/mfa/verify response as the
 // `docketUser` session (shared by sign-up and sign-in). Normalizes the
-// API's `full_name` into the `name` field the rest of app.js (ticket
+// API's `full_name` into the `name` field the customer pages (ticket
 // creation, portal, chat) already reads. The server record is the source
 // of truth; this is just a session cache.
 export function saveUserSession(verified) {

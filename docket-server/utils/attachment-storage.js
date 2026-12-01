@@ -15,7 +15,7 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
 // called). This key must never reach the frontend.
 const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
 
-// Matches app.js's own cap in readFileAsAttachment — kept in sync manually
+// Matches the client's own cap (MAX_ATTACHMENT_BYTES in client/js/shared/attachments.js) — kept in sync manually
 // since the client and server run in different processes.
 const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
 

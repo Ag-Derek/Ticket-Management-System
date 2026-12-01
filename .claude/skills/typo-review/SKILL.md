@@ -19,7 +19,7 @@ changes on the current branch compared with `main`
 
 ## What to check
 
-- UI text in `client/*.html` and `client/app.js`: labels, buttons, headings,
+- UI text in `client/*.html` and `client/js/**/*.js`: labels, buttons, headings,
   placeholders, `title`/`aria-*` text, alerts, toasts and helpbot answers
 - Email templates and email subjects (`docket-server/utils/email.js`,
   `ticket-notifications.js`, `message-reminders.js`, and anything else that
@@ -35,7 +35,7 @@ changes on the current branch compared with `main`
 - Migrations and one-off DB scripts (`docket-server/db/migrate-*.js`,
   `docket-server/db/remove-seeded-agents.js`)
 - Backups (`*.backup*`, `backups/`)
-- Helpbot keyword lists (`words: [...]` in `client/app.js`). They include
+- Helpbot keyword lists (`words: [...]` in `client/js/pages/help-bot.js`). They include
   alternate spellings such as "licence" and "normalise" on purpose, so that
   users' questions still match.
 

@@ -15,7 +15,7 @@ const MAX_INLINE = 25;
 
 // With --show-suggestions cspell prints lines like
 // cspell:disable-next-line
-//   client/app.js:12:9 - Unknown word (recieve) Suggestions: [receive*, relieve]
+//   client/js/pages/portal.js:12:9 - Unknown word (recieve) Suggestions: [receive*, relieve]
 // A trailing * marks cspell's confident fix for a known common misspelling.
 // Without the flag a confident fix shows as "fix: (receive)" instead.
 const LINE_RE = /^(.+?):(\d+):(\d+) - Unknown word \((.+?)\)(?: fix: \((.+?)\))?(?: Suggestions: \[(.*)\])?\s*$/;
