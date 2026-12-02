@@ -8,6 +8,7 @@ const { requireAuth } = require('../middleware/authenticate');
 const { asyncHandler } = require('../utils/async-handler');
 const { toCsv, toPdf, toDocx } = require('../utils/report-generators');
 const { RESOLUTION_STATE_SQL } = require('../utils/sla');
+const { dateRange } = require('../utils/date-range');
 
 const router = express.Router();
 
@@ -59,14 +60,12 @@ const AUDIT_COLUMNS = [
 
 // GET /api/reports/summary?from=&to=
 router.get('/summary', requireAuth(['admin']), asyncHandler(async (req, res) => {
-  const { from, to } = req.query;
   const params = [];
-  let where = 'WHERE 1=1';
+  const range = dateRange(req.query, params);
+  const where = `WHERE 1=1${range('created_at')}`;
   // Same range for the agent workload join. It needs the t. prefix because
   // agents has its own created_at.
-  let agentDateFilter = '';
-  if (from) { params.push(from); where += ` AND created_at >= $${params.length}`; agentDateFilter += ` AND t.created_at >= $${params.length}`; }
-  if (to) { params.push(to); where += ` AND created_at <= $${params.length}`; agentDateFilter += ` AND t.created_at <= $${params.length}`; }
+  const agentDateFilter = range('t.created_at');
 
   const [total, byStatus, byCategory, byPriority, csat, resolution, byAgent, sla] = await Promise.all([
     db.query(`SELECT COUNT(*) AS n FROM tickets ${where}`, params),
@@ -170,7 +169,7 @@ router.get('/export', requireAuth(['admin']), asyncHandler(async (req, res) => {
   let rows, columns, title;
 
   if (type === 'tickets') {
-    const { from, to, status, category, priority, assigned_agent_id } = req.query;
+    const { status, category, priority, assigned_agent_id } = req.query;
     const params = [];
     let sql = `SELECT t.*, u.email AS requester_email, a.full_name AS agent_name,
                       ${RESOLUTION_STATE_SQL} AS resolution_sla_state
@@ -178,8 +177,7 @@ router.get('/export', requireAuth(['admin']), asyncHandler(async (req, res) => {
                LEFT JOIN users u ON u.id = t.user_id
                LEFT JOIN agents a ON a.id = t.assigned_agent_id
                WHERE 1=1`;
-    if (from) { params.push(from); sql += ` AND t.created_at >= $${params.length}`; }
-    if (to) { params.push(to); sql += ` AND t.created_at <= $${params.length}`; }
+    sql += dateRange(req.query, params)('t.created_at');
     if (status) { params.push(status); sql += ` AND t.status = $${params.length}`; }
     if (category) { params.push(category); sql += ` AND t.category = $${params.length}`; }
     if (priority) { params.push(priority); sql += ` AND t.priority = $${params.length}`; }
@@ -191,11 +189,10 @@ router.get('/export', requireAuth(['admin']), asyncHandler(async (req, res) => {
     columns = TICKET_COLUMNS;
     title = 'Ticket report';
   } else {
-    const { from, to, actor_type, action, entity_type } = req.query;
+    const { actor_type, action, entity_type } = req.query;
     const params = [];
     let sql = 'SELECT * FROM audit_logs WHERE 1=1';
-    if (from) { params.push(from); sql += ` AND created_at >= $${params.length}`; }
-    if (to) { params.push(to); sql += ` AND created_at <= $${params.length}`; }
+    sql += dateRange(req.query, params)('created_at');
     if (actor_type) { params.push(actor_type); sql += ` AND actor_type = $${params.length}`; }
     if (action) { params.push(action); sql += ` AND action = $${params.length}`; }
     if (entity_type) { params.push(entity_type); sql += ` AND entity_type = $${params.length}`; }
