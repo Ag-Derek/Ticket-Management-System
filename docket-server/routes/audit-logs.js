@@ -6,11 +6,12 @@ const express = require('express');
 const db = require('../db/connection');
 const { requireAuth } = require('../middleware/authenticate');
 const { asyncHandler } = require('../utils/async-handler');
+const { dateRange } = require('../utils/date-range');
 
 const router = express.Router();
 
 router.get('/', requireAuth(['admin']), asyncHandler(async (req, res) => {
-  const { actor_type, action, entity_type, from, to, q } = req.query;
+  const { actor_type, action, entity_type, q } = req.query;
   const page = Math.max(1, parseInt(req.query.page, 10) || 1);
   const pageSize = Math.min(200, Math.max(1, parseInt(req.query.page_size, 10) || 50));
 
@@ -20,8 +21,7 @@ router.get('/', requireAuth(['admin']), asyncHandler(async (req, res) => {
   if (actor_type) { params.push(actor_type); where += ` AND actor_type = $${params.length}`; }
   if (action) { params.push(action); where += ` AND action = $${params.length}`; }
   if (entity_type) { params.push(entity_type); where += ` AND entity_type = $${params.length}`; }
-  if (from) { params.push(from); where += ` AND created_at >= $${params.length}`; }
-  if (to) { params.push(to); where += ` AND created_at <= $${params.length}`; }
+  where += dateRange(req.query, params)('created_at');
   if (q) {
     params.push(`%${q}%`);
     where += ` AND (actor_name ILIKE $${params.length} OR action ILIKE $${params.length} OR entity_id ILIKE $${params.length})`;
