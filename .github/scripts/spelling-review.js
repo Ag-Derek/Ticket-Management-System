@@ -6,7 +6,8 @@
 //
 // Run from the spelling job in .github/workflows/ci.yml via
 // actions/github-script. It never edits files itself: the contributor picks
-// the fix, or adds the word to cspell.json if it's correct.
+// the fix, or adds the word to cspell.json if it's correct, by hand or by
+// commenting `/spelling add <word>` (.github/scripts/spelling-add-word.js).
 
 const fs = require('fs');
 
@@ -82,7 +83,7 @@ function describe(i) {
     : `\`${i.word}\`: no suggestions`;
 }
 
-const ADD_WORD_TIP = "If a word is spelled correctly (a name, product or term), add it to `words` in `cspell.json` instead.";
+const ADD_WORD_TIP = "If a word is spelled correctly (a name, product or term), comment `/spelling add <word>` on this PR to add it to `cspell.json`.";
 
 function inlineBody(issues, fileLine) {
   const parts = [MARKER, '**Spelling**'];
@@ -112,7 +113,7 @@ function summaryBody(issues, inlineCount) {
     '**Your options for each word:**',
     '1. Click **Commit suggestion** on the inline comment, where there is a confident fix.',
     '2. Otherwise, fix it by hand using one of the listed options.',
-    '3. If the word is correct, add it to `words` in `cspell.json`.',
+    '3. If the word is correct (a name, product or term), comment `/spelling add <word>` on this PR, e.g. `/spelling add ' + issues[0].word + '`. Several words can go in one comment. You need write access to this repository, and the PR must come from a branch here rather than a fork; otherwise add them to `words` in `cspell.json` by hand.',
     '',
     '| Where | Word |',
     '| --- | --- |',
@@ -120,8 +121,19 @@ function summaryBody(issues, inlineCount) {
   ].join('\n');
 }
 
+// The PR to comment on: the event's own, or, for a re-run started by
+// `/spelling add` (workflow_dispatch on a branch), that branch's open PR.
+async function findPullRequest(github, context) {
+  if (context.payload.pull_request) return context.payload.pull_request;
+  if (context.eventName !== 'workflow_dispatch') return null;
+  const { owner, repo } = context.repo;
+  const branch = context.ref.replace(/^refs\/heads\//, '');
+  const { data } = await github.rest.pulls.list({ owner, repo, state: 'open', head: `${owner}:${branch}`, per_page: 1 });
+  return data[0] || null;
+}
+
 module.exports = async function run({ github, context, core, reportPath }) {
-  const pr = context.payload.pull_request;
+  const pr = await findPullRequest(github, context);
   if (!pr) return;
   const { owner, repo } = context.repo;
   const issues = parseReport(fs.readFileSync(reportPath, 'utf8'));
