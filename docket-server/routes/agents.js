@@ -81,7 +81,7 @@ router.post('/', asyncHandler(async (req, res) => {
   const normalizedEmail = email.trim().toLowerCase();
 
   try {
-    const existingResult = await db.query('SELECT * FROM agents WHERE email = $1', [normalizedEmail]);
+    const existingResult = await db.query('SELECT * FROM agents WHERE lower(email) = $1', [normalizedEmail]);
     const existing = existingResult.rows[0];
 
     if (createdBy === 'self-signup') {

@@ -201,7 +201,7 @@ async function resolveChallengeOwner(challenge) {
 
   // Two sign-ups for the same new email can both reach here; the second one
   // just picks up the row the first created.
-  const existing = await db.query('SELECT * FROM users WHERE email = $1', [challenge.email]);
+  const existing = await db.query('SELECT * FROM users WHERE lower(email) = $1', [challenge.email]);
   if (existing.rows[0]) return { record: existing.rows[0], created: false };
 
   const id = await nextId(db, 'users', 'USR');
@@ -213,7 +213,7 @@ async function resolveChallengeOwner(challenge) {
   );
 
   if (inserted.rows[0]) return { record: inserted.rows[0], created: true };
-  const raced = await db.query('SELECT * FROM users WHERE email = $1', [challenge.email]);
+  const raced = await db.query('SELECT * FROM users WHERE lower(email) = $1', [challenge.email]);
   return { record: raced.rows[0], created: false };
 }
 
