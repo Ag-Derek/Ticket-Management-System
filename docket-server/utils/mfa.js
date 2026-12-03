@@ -8,11 +8,18 @@
 // For customers and agents the code is the *only* credential (they have no
 // password), so the limits below are what make it safe, not the code
 // length alone:
-//   - MAX_ATTEMPTS wrong guesses burn the challenge (start over from login)
-//   - MAX_CHALLENGES_PER_WINDOW new challenges per email per window, and
-//     MAX_CHALLENGES_PER_DAY per email per 24h, so an attacker can't just
-//     keep requesting fresh codes to guess against. Together that's at most
-//     100 guesses a day against 1,000,000 codes.
+//   - MAX_ATTEMPTS wrong guesses burn the challenge (start over from login);
+//     a resend gives a new code but not new attempts
+//   - new challenges are limited per email *and network* (the requesting
+//     IP): MAX_CHALLENGES_PER_WINDOW per window and
+//     MAX_NETWORK_CHALLENGES_PER_DAY per 24h. Counting per network means
+//     someone who knows an address can't use up its allowance and lock the
+//     owner out (#55): the owner signing in from elsewhere has their own.
+//   - MAX_CHALLENGES_PER_DAY per email per 24h across all networks is the
+//     backstop, so an attacker can't keep requesting fresh codes to guess
+//     against. That's at most 30 x 5 = 150 guesses a day against
+//     1,000,000 codes. Reaching it takes requests from at least three
+//     networks, and it's written to the audit log when it happens.
 //   - a new challenge leaves older unused ones working, so a code that
 //     arrives late still signs you in; once any code for an email is used,
 //     the rest of that email's unused codes are expired
@@ -23,6 +30,7 @@
 const crypto = require('crypto');
 const db = require('../db/connection');
 const { sendEmail, escapeHtml, greetingFor, MUTED } = require('./email');
+const { recordAuditLog } = require('./audit');
 
 const CODE_LENGTH = 6;
 const CODE_TTL_MINUTES = 10;
@@ -31,7 +39,8 @@ const MAX_SENDS = 3;                 // initial send + 2 resends
 const RESEND_COOLDOWN_SECONDS = 60;
 const MAX_CHALLENGES_PER_WINDOW = 5;
 const CHALLENGE_WINDOW_MINUTES = 15;
-const MAX_CHALLENGES_PER_DAY = 20;
+const MAX_NETWORK_CHALLENGES_PER_DAY = 10;   // per email per IP
+const MAX_CHALLENGES_PER_DAY = 30;           // per email, all networks
 
 const SECRET = process.env.AUTH_TOKEN_SECRET;
 
@@ -81,24 +90,27 @@ async function sendCodeEmail(email, fullName, code) {
 }
 
 // ownerId is null for a first-time sign-up; context.pending then carries
-// the profile to create once the code is verified.
-async function createChallenge({ ownerType, ownerId, email, fullName, context }) {
-  const recent = await db.query(
-    `SELECT COUNT(*) AS n FROM mfa_challenges
-     WHERE owner_type = $1 AND email = $2 AND created_at > now() - make_interval(mins => $3)`,
-    [ownerType, email, CHALLENGE_WINDOW_MINUTES]
-  );
-  if (Number(recent.rows[0].n) >= MAX_CHALLENGES_PER_WINDOW) {
-    throw new MfaError(429, `Too many sign-in attempts. Try again in ${CHALLENGE_WINDOW_MINUTES} minutes.`);
-  }
+// the profile to create once the code is verified. ip is the requester's
+// address (req.ip); a missing one counts as a network of its own.
+async function createChallenge({ ownerType, ownerId, email, fullName, context, ip }) {
+  const requestedIp = ip || null;
 
   // Relies on the housekeeping DELETE below keeping at least a day of rows.
-  const today = await db.query(
-    `SELECT COUNT(*) AS n FROM mfa_challenges
+  const counts = await db.query(
+    `SELECT
+       COUNT(*) FILTER (WHERE requested_ip IS NOT DISTINCT FROM $3
+                          AND created_at > now() - make_interval(mins => $4)) AS network_window,
+       COUNT(*) FILTER (WHERE requested_ip IS NOT DISTINCT FROM $3) AS network_day,
+       COUNT(*) AS email_day
+     FROM mfa_challenges
      WHERE owner_type = $1 AND email = $2 AND created_at > now() - interval '1 day'`,
-    [ownerType, email]
+    [ownerType, email, requestedIp, CHALLENGE_WINDOW_MINUTES]
   );
-  if (Number(today.rows[0].n) >= MAX_CHALLENGES_PER_DAY) {
+  const { network_window, network_day, email_day } = counts.rows[0];
+  if (Number(network_window) >= MAX_CHALLENGES_PER_WINDOW) {
+    throw new MfaError(429, `Too many sign-in attempts. Try again in ${CHALLENGE_WINDOW_MINUTES} minutes.`);
+  }
+  if (Number(network_day) >= MAX_NETWORK_CHALLENGES_PER_DAY || Number(email_day) >= MAX_CHALLENGES_PER_DAY) {
     throw new MfaError(429, 'Too many sign-in attempts today. Try again tomorrow or contact your administrator.');
   }
 
@@ -109,10 +121,28 @@ async function createChallenge({ ownerType, ownerId, email, fullName, context })
   const id = crypto.randomUUID();
   const code = generateCode();
   await db.query(
-    `INSERT INTO mfa_challenges (id, owner_type, owner_id, email, code_hash, context, expires_at)
-     VALUES ($1, $2, $3, $4, $5, $6, now() + make_interval(mins => $7))`,
-    [id, ownerType, ownerId || null, email, hashCode(id, code), JSON.stringify({ ...context, full_name: fullName || null }), CODE_TTL_MINUTES]
+    `INSERT INTO mfa_challenges (id, owner_type, owner_id, email, code_hash, context, expires_at, requested_ip)
+     VALUES ($1, $2, $3, $4, $5, $6, now() + make_interval(mins => $7), $8)`,
+    [id, ownerType, ownerId || null, email, hashCode(id, code), JSON.stringify({ ...context, full_name: fullName || null }), CODE_TTL_MINUTES, requestedIp]
   );
+
+  // This request used the address's last code for the day: tell admins,
+  // since it may mean someone else is requesting codes for it. Written once,
+  // by the request that fills the cap, not by each refused one after it.
+  if (Number(email_day) + 1 === MAX_CHALLENGES_PER_DAY) {
+    const networks = await db.query(
+      `SELECT COUNT(DISTINCT requested_ip) AS n FROM mfa_challenges
+       WHERE owner_type = $1 AND email = $2 AND created_at > now() - interval '1 day'`,
+      [ownerType, email]
+    );
+    await recordAuditLog({
+      actorType: ownerType,
+      actorId: ownerId || null,
+      actorName: fullName || null,
+      action: 'auth.mfa_daily_cap',
+      details: { email, limit: MAX_CHALLENGES_PER_DAY, networks: Number(networks.rows[0].n) }
+    });
+  }
 
   try {
     await sendCodeEmail(email, fullName, code);
