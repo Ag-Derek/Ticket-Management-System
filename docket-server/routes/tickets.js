@@ -9,6 +9,7 @@ const { recordAuditLog, resolveActorName } = require('../utils/audit');
 const { notifyTicketCreated, notifyTicketResolved, notifyTicketAssigned } = require('../utils/ticket-notifications');
 const { slaFor, slaSummary, SLA_PAUSED_STATUSES, RESOLUTION_STATE_SQL } = require('../utils/sla');
 const { buildTicketFilters, scopeFor } = require('../utils/ticket-filters');
+const { INCOMING_WHERE, INCOMING_REASON_SQL, WAITING_SINCE_SQL, INCOMING_ORDER_SQL } = require('../utils/incoming');
 
 const router = express.Router();
 
@@ -65,8 +66,9 @@ function canTransition(from, to) {
 //   with their comment instead (see comments.js). stored_path is never sent
 //   to the client; it only needs the id, to build a
 //   GET /api/attachments/:id download link.
-const TICKET_SELECT = `
-  SELECT t.*, u.email AS requester_email,
+// - extraColumns (each ending in a comma) adds computed columns for one route.
+const ticketSelect = (extraColumns = '') => `
+  SELECT t.*, ${extraColumns} u.email AS requester_email,
          COALESCE(direct.n, 0) + COALESCE(chat.n, 0) AS attachment_count,
          COALESCE(direct.files, '[]'::json) AS attachments
   FROM tickets t
@@ -85,12 +87,13 @@ const TICKET_SELECT = `
     JOIN ticket_comments tc ON tc.id = ta.comment_id
     WHERE tc.ticket_id = t.id AND tc.visibility = 'public'
   ) chat ON true`;
+const TICKET_SELECT = ticketSelect();
 
 // Escalation details are notes between support staff, so a customer never
 // receives them, same as internal comments.
 function forActor(actor, ticket) {
   if (actor.role !== 'user') return ticket;
-  const { escalated_to, escalation_reason, suggested_agent_id, ...visible } = ticket;
+  const { escalated_to, escalation_reason, suggested_agent_id, awaiting_admin_since, ...visible } = ticket;
   return visible;
 }
 
@@ -170,9 +173,9 @@ router.post('/', requireAuth(['user', 'admin']), asyncHandler(async (req, res) =
         `INSERT INTO tickets
            (id, user_id, subject, description, category, priority, status,
             affected_service, assigned_team, sla_summary,
-            resolution_due_at)
+            resolution_due_at, awaiting_admin_since)
          VALUES ($1, $2, $3, $4, $5, $6, 'Created', $7, $8, $9,
-                 now() + make_interval(mins => $10))`,
+                 now() + make_interval(mins => $10), now())`,
         [id, user_id, subject.trim(), description.trim(), category, priority, affected_service || null, team, sla,
           resolutionMinutes]
       );
@@ -292,6 +295,35 @@ router.get('/stats', requireAuth(['agent', 'admin']), asyncHandler(async (req, r
   res.json(stats);
 }));
 
+// GET /api/tickets/incoming — the admin console's Incoming tab: tickets that
+// need an admin to route them (rules in utils/incoming.js), Critical first,
+// then longest waiting. Each row carries incoming_reason ('unassigned' or
+// 'escalated') and waiting_since. `counts` covers every matching ticket,
+// while `tickets` stops at MAX_PAGE_SIZE; the tab says so when it's cut short.
+// Admin-only. Must stay above /:id.
+router.get('/incoming', requireAuth(['admin']), asyncHandler(async (req, res) => {
+  try {
+    const [rows, counts] = await Promise.all([
+      db.query(
+        `${ticketSelect(`${INCOMING_REASON_SQL} AS incoming_reason, ${WAITING_SINCE_SQL} AS waiting_since,`)}
+         ${INCOMING_WHERE} ${INCOMING_ORDER_SQL} LIMIT $1`,
+        [MAX_PAGE_SIZE]
+      ),
+      db.query(
+        `SELECT COUNT(*)::int AS total,
+                COUNT(*) FILTER (WHERE t.status = 'Created')::int AS unassigned,
+                COUNT(*) FILTER (WHERE t.status = 'Escalated')::int AS escalated,
+                MIN(${WAITING_SINCE_SQL}) AS oldest_waiting_since
+         FROM tickets t ${INCOMING_WHERE}`
+      )
+    ]);
+    res.json({ tickets: rows.rows, counts: counts.rows[0] });
+  } catch (err) {
+    console.error('GET /api/tickets/incoming error:', err);
+    res.status(500).json({ error: 'failed to load incoming tickets' });
+  }
+}));
+
 // GET /api/tickets/sla-targets — the per-priority targets from utils/sla.js,
 // most urgent first, so the portal's help assistant quotes the numbers the
 // server enforces instead of keeping its own copy. Must stay above /:id.
@@ -366,10 +398,14 @@ router.patch('/:id/assign', requireAuth(['admin']), asyncHandler(async (req, res
     // whether or not the admin actually went with that suggestion.
     // Unassigning a Waiting ticket drops it back to Created, which resumes
     // a paused SLA clock the same way PATCH /:id/status does.
+    // Assigning takes the ticket off the admin's Incoming tab, even when an
+    // escalated ticket stays with the same agent; unassigning puts it back,
+    // waiting from now (see utils/incoming.js).
     // The version guard catches a change that landed after the read above.
     result = await db.query(
       `UPDATE tickets
        SET assigned_agent_id = $1, status = $2, suggested_agent_id = NULL,
+           awaiting_admin_since = CASE WHEN $1::text IS NULL THEN now() ELSE NULL END,
            resolution_due_at = CASE WHEN sla_paused_at IS NOT NULL AND NOT ($2 = ANY($4::text[]))
                                     THEN resolution_due_at + (now() - sla_paused_at)
                                     ELSE resolution_due_at END,
@@ -476,6 +512,7 @@ router.patch(
              escalated_to = COALESCE($3, escalated_to),
              escalation_reason = COALESCE($4, escalation_reason),
              suggested_agent_id = CASE WHEN $5 = 'Escalated' THEN $6 ELSE suggested_agent_id END,
+             awaiting_admin_since = CASE WHEN $5 = 'Escalated' THEN now() ELSE NULL END,
              resolved_at = CASE WHEN $5 = 'Resolved' THEN now()
                                 WHEN $5 = 'Reopened' THEN NULL
                                 ELSE resolved_at END,

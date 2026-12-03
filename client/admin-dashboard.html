@@ -47,15 +47,115 @@
     <div class="portal-main">
 
       <div class="filter-row">
-        <button class="filter-chip admin-tab active" data-tab="tickets" type="button">Tickets</button>
+        <button class="filter-chip admin-tab active" data-tab="incoming" type="button">Incoming <span class="tab-count" id="adminIncomingTabCount" style="display:none;" title="Unassigned tickets"></span></button>
+        <button class="filter-chip admin-tab" data-tab="tickets" type="button">Tickets</button>
         <button class="filter-chip admin-tab" data-tab="agents" type="button">Agents</button>
         <button class="filter-chip admin-tab" data-tab="audit" type="button">Audit Logs</button>
         <button class="filter-chip admin-tab" data-tab="reports" type="button">Reports</button>
         <button class="filter-chip admin-tab" data-tab="help" type="button">Account Help <span class="tab-count" id="accountHelpOpenCount" style="display:none;"></span></button>
       </div>
 
+      <!-- ============ INCOMING TAB ============ -->
+      <div id="adminIncomingPanel">
+
+        <div class="card-panel wide">
+          <h2 style="font-size:26px;margin-bottom:6px;">Incoming</h2>
+          <p class="lead" style="margin:0 0 16px;">Tickets waiting for an admin to route them: new or unassigned tickets, and escalations waiting for someone new. Most urgent first, then longest waiting.</p>
+          <div class="meta-grid stats three">
+            <div class="meta-box"><p class="k">Unassigned</p><p class="v" id="adminIncomingUnassigned">—</p></div>
+            <div class="meta-box"><p class="k">Oldest waiting</p><p class="v hot" id="adminIncomingOldest">—</p></div>
+            <div class="meta-box"><p class="k">Escalated</p><p class="v" id="adminIncomingEscalated">—</p></div>
+          </div>
+        </div>
+
+        <!-- The ticket detail card, shared with the Tickets tab: it moves to whichever tab is open. -->
+        <div id="adminIncomingDetailSlot">
+          <div class="card-panel wide" id="adminDetailCard">
+            <div id="adminQueueEmpty" class="queue-empty" style="display:none;">
+              <h2>Queue is empty</h2>
+              <p class="lead" style="margin:0;">Tickets submitted through the customer portal will show up here.</p>
+            </div>
+
+            <div id="adminQueueLoadError" class="queue-empty" style="display:none;">
+              <h2>Couldn't load the queue</h2>
+              <p class="lead" style="margin:0 0 16px;">There was a problem reaching the server. This can happen if the API is just waking up — try again in a few seconds.</p>
+              <button class="btn-ghost" type="button" id="adminQueueRetryBtn">Retry</button>
+            </div>
+
+            <div class="dash" id="adminDash">
+              <div class="dash-head">
+                <div>
+                  <p class="dash-id" id="adminDashId">TKT-2026-000000</p>
+                  <h2 style="margin:0;" id="adminDashSubject">Ticket subject</h2>
+                </div>
+                <span class="status-badge" id="adminDashStatusBadge">Assigned</span>
+              </div>
+
+              <div class="detail-block">
+                <p class="k">Description</p>
+                <p class="detail-text" id="adminDashDescription">—</p>
+              </div>
+
+              <div class="meta-grid">
+                <div class="meta-box"><p class="k">Product</p><p class="v" id="adminDashCategory">—</p></div>
+                <div class="meta-box"><p class="k">Priority</p><p class="v" id="adminDashPriority">—</p></div>
+                <div class="meta-box"><p class="k">Assigned team</p><p class="v" id="adminDashTeam">—</p></div>
+                <div class="meta-box"><p class="k">SLA</p><p class="v" id="adminDashSla" style="font-size:12.5px;">—</p></div>
+                <div class="meta-box"><p class="k">Attachments</p><p class="v" id="adminDashFiles">—</p></div>
+                <div class="meta-box"><p class="k">Requester</p><p class="v" id="adminDashEmail" style="font-size:12.5px;">—</p></div>
+                <div class="meta-box" id="adminDashServiceBox" style="display:none;"><p class="k">Affected service</p><p class="v" id="adminDashService">—</p></div>
+              </div>
+
+              <div class="detail-block" id="adminDashAttachmentsBlock" style="display:none;">
+                <p class="k">Attachments</p>
+                <div class="chat-attachments" id="adminDashAttachmentsList"></div>
+              </div>
+
+              <div class="notify-banner">
+                <div class="ic">◆</div>
+                <p>Assigned agent: <strong id="adminDashAgent">Unassigned</strong></p>
+              </div>
+
+              <div class="notify-banner" id="adminDashEscalationBanner" style="display:none;">
+                <div class="ic">▲</div>
+                <p id="adminDashEscalationText"></p>
+              </div>
+
+              <div class="action-row">
+                <button class="btn-amber btn-inline" id="adminAssignBtn" type="button">Assign / reassign…</button>
+                <a class="btn-ghost btn-inline" id="adminOpenChatBtn" href="#">View conversation →</a>
+                <button class="btn-ghost btn-inline btn-danger" id="adminDeleteTicketBtn" type="button">Delete ticket</button>
+              </div>
+
+              <div class="inline-panel" id="adminAssignPanel" style="display:none;">
+                <p class="prompt">Assign this ticket to an agent</p>
+                <div class="field">
+                  <label for="adminAssignSelect">Agent</label>
+                  <select id="adminAssignSelect"></select>
+                </div>
+                <div class="field" style="margin-bottom:0;">
+                  <label for="adminAssignNote">Note <span class="opt">(optional)</span></label>
+                  <textarea id="adminAssignNote" placeholder="Why you're assigning it this way…" style="margin-bottom:14px;"></textarea>
+                </div>
+                <div class="panel-actions">
+                  <button class="btn-amber btn-inline" id="adminAssignConfirmBtn" type="button">Confirm</button>
+                  <button class="btn-ghost btn-inline" id="adminAssignCancelBtn" type="button">Cancel</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card-panel wide ticket-history">
+          <h3>Needs routing</h3>
+          <div class="history-list" id="adminIncomingList"></div>
+          <p class="queue-no-results" id="adminIncomingMore" style="display:none;margin-top:12px;"></p>
+        </div>
+
+      </div>
+
       <!-- ============ TICKETS TAB ============ -->
-      <div id="adminTicketsPanel">
+      <div id="adminTicketsPanel" style="display:none;">
 
         <div class="card-panel wide">
           <h2 style="font-size:26px;margin-bottom:16px;">Queue overview</h2>
@@ -68,80 +168,8 @@
           </div>
         </div>
 
-        <div class="card-panel wide">
-          <div id="adminQueueEmpty" class="queue-empty" style="display:none;">
-            <h2>Queue is empty</h2>
-            <p class="lead" style="margin:0;">Tickets submitted through the customer portal will show up here.</p>
-          </div>
-
-          <div id="adminQueueLoadError" class="queue-empty" style="display:none;">
-            <h2>Couldn't load the queue</h2>
-            <p class="lead" style="margin:0 0 16px;">There was a problem reaching the server. This can happen if the API is just waking up — try again in a few seconds.</p>
-            <button class="btn-ghost" type="button" id="adminQueueRetryBtn">Retry</button>
-          </div>
-
-          <div class="dash" id="adminDash">
-            <div class="dash-head">
-              <div>
-                <p class="dash-id" id="adminDashId">TKT-2026-000000</p>
-                <h2 style="margin:0;" id="adminDashSubject">Ticket subject</h2>
-              </div>
-              <span class="status-badge" id="adminDashStatusBadge">Assigned</span>
-            </div>
-
-            <div class="detail-block">
-              <p class="k">Description</p>
-              <p class="detail-text" id="adminDashDescription">—</p>
-            </div>
-
-            <div class="meta-grid">
-              <div class="meta-box"><p class="k">Product</p><p class="v" id="adminDashCategory">—</p></div>
-              <div class="meta-box"><p class="k">Priority</p><p class="v" id="adminDashPriority">—</p></div>
-              <div class="meta-box"><p class="k">Assigned team</p><p class="v" id="adminDashTeam">—</p></div>
-              <div class="meta-box"><p class="k">SLA</p><p class="v" id="adminDashSla" style="font-size:12.5px;">—</p></div>
-              <div class="meta-box"><p class="k">Attachments</p><p class="v" id="adminDashFiles">—</p></div>
-              <div class="meta-box"><p class="k">Requester</p><p class="v" id="adminDashEmail" style="font-size:12.5px;">—</p></div>
-              <div class="meta-box" id="adminDashServiceBox" style="display:none;"><p class="k">Affected service</p><p class="v" id="adminDashService">—</p></div>
-            </div>
-
-            <div class="detail-block" id="adminDashAttachmentsBlock" style="display:none;">
-              <p class="k">Attachments</p>
-              <div class="chat-attachments" id="adminDashAttachmentsList"></div>
-            </div>
-
-            <div class="notify-banner">
-              <div class="ic">◆</div>
-              <p>Assigned agent: <strong id="adminDashAgent">Unassigned</strong></p>
-            </div>
-
-            <div class="notify-banner" id="adminDashEscalationBanner" style="display:none;">
-              <div class="ic">▲</div>
-              <p id="adminDashEscalationText"></p>
-            </div>
-
-            <div class="action-row">
-              <button class="btn-amber btn-inline" id="adminAssignBtn" type="button">Assign / reassign…</button>
-              <a class="btn-ghost btn-inline" id="adminOpenChatBtn" href="#">View conversation →</a>
-              <button class="btn-ghost btn-inline btn-danger" id="adminDeleteTicketBtn" type="button">Delete ticket</button>
-            </div>
-
-            <div class="inline-panel" id="adminAssignPanel" style="display:none;">
-              <p class="prompt">Assign this ticket to an agent</p>
-              <div class="field">
-                <label for="adminAssignSelect">Agent</label>
-                <select id="adminAssignSelect"></select>
-              </div>
-              <div class="field" style="margin-bottom:0;">
-                <label for="adminAssignNote">Note <span class="opt">(optional)</span></label>
-                <textarea id="adminAssignNote" placeholder="Why you're assigning it this way…" style="margin-bottom:14px;"></textarea>
-              </div>
-              <div class="panel-actions">
-                <button class="btn-amber btn-inline" id="adminAssignConfirmBtn" type="button">Confirm</button>
-                <button class="btn-ghost btn-inline" id="adminAssignCancelBtn" type="button">Cancel</button>
-              </div>
-            </div>
-          </div>
-        </div>
+        <!-- The ticket detail card sits here while this tab is open (see the tab code in admin-dashboard.js). -->
+        <div id="adminTicketsDetailSlot"></div>
 
         <div class="card-panel wide ticket-history">
           <h3>All tickets</h3>

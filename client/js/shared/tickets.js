@@ -62,6 +62,12 @@ export function normalizeTicket(row) {
     resolutionDueAt: row.resolution_due_at || null,
     resolvedAt: row.resolved_at || null,
     slaPausedAt: row.sla_paused_at || null,
+    // Admin only: set while the ticket waits for an admin to route it (see
+    // docket-server/utils/incoming.js). The Incoming tab's rows also carry
+    // why they're listed and when the wait started.
+    awaitingAdminSince: row.awaiting_admin_since || null,
+    incomingReason: row.incoming_reason || null,
+    waitingSince: row.waiting_since || null,
     // Sent back with assign/status updates so the server can refuse one
     // based on a stale copy (see rejectStaleTicket in routes/tickets.js).
     version: row.version
@@ -132,14 +138,18 @@ function slaInfo(t, now) {
   return info;
 }
 
+// A length of time as "45m", "2h 5m" or "3d 4h".
+export function fmtDuration(ms) {
+  var mins = Math.round(Math.abs(ms) / 60000);
+  if (mins < 60) return mins + 'm';
+  if (mins < 24 * 60) return Math.floor(mins / 60) + 'h ' + (mins % 60) + 'm';
+  return Math.floor(mins / 1440) + 'd ' + Math.floor((mins % 1440) / 60) + 'h';
+}
+
 // "in 2h 5m" / "3d 4h ago" relative to now.
 export function fmtSlaRelative(ms, now) {
   var diff = ms - now;
-  var mins = Math.round(Math.abs(diff) / 60000);
-  var text;
-  if (mins < 60) text = mins + 'm';
-  else if (mins < 24 * 60) text = Math.floor(mins / 60) + 'h ' + (mins % 60) + 'm';
-  else text = Math.floor(mins / 1440) + 'd ' + Math.floor((mins % 1440) / 60) + 'h';
+  var text = fmtDuration(diff);
   return diff >= 0 ? 'in ' + text : text + ' ago';
 }
 
@@ -297,6 +307,26 @@ export function fetchTickets(query, onDone, onError) {
     .then(function (page) { onDone(page.rows.map(normalizeTicket), page.total); })
     .catch(function (err) {
       console.error('Ticket load error:', err);
+      if (onError) onError(err);
+    });
+}
+
+// GET /api/tickets/incoming — the admin's Incoming tab. onDone gets the
+// tickets that need routing, most urgent first, and the counts over all of
+// them: { total, unassigned, escalated, oldest_waiting_since }.
+export function fetchIncomingTickets(onDone, onError) {
+  fetch(API_BASE + '/api/tickets/incoming', { headers: authHeaders() })
+    .then(function (response) {
+      if (!response.ok) {
+        var err = new Error('Unable to load incoming tickets.');
+        err.status = response.status;
+        throw err;
+      }
+      return response.json();
+    })
+    .then(function (data) { onDone(data.tickets.map(normalizeTicket), data.counts); })
+    .catch(function (err) {
+      console.error('Incoming load error:', err);
       if (onError) onError(err);
     });
 }

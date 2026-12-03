@@ -535,6 +535,7 @@ h1.display{
 }
 .meta-grid.stats{grid-template-columns:repeat(4,1fr);margin-bottom:0;}
 .meta-grid.stats.five{grid-template-columns:repeat(5,1fr);}
+.meta-grid.stats.three{grid-template-columns:repeat(3,1fr);}
 
 /* ---- SLA ---- */
 .history-chip.sla-breached{background:#B1291F;border-color:#B1291F;color:#fff;}
@@ -710,6 +711,10 @@ body.has-helpbot .toast-stack{bottom:96px;}
 .history-row.status-escalated{border-color:#B1291F;}
 .history-row .history-unassigned{color:#B14A1F;}
 
+/* Admin console: Incoming tab. The reason chip says why a ticket needs routing. */
+.history-chip.incoming-reason{background:var(--paper-alt);border-color:#B14A1F;color:#B14A1F;white-space:normal;}
+.history-chip.incoming-reason.escalated{border-color:#B1291F;color:#B1291F;}
+
 /* Admin console: Account Help tab */
 .tab-count{
   display:inline-block;min-width:18px;margin-left:4px;padding:1px 6px;border-radius:999px;
@@ -804,7 +809,7 @@ body.has-helpbot .toast-stack{bottom:96px;}
   .hero-visual{height:300px;order:-1;}
   .row2,.row3{grid-template-columns:1fr;}
   .meta-grid{grid-template-columns:1fr 1fr;}
-  .meta-grid.stats,.meta-grid.stats.five{grid-template-columns:1fr 1fr;}
+  .meta-grid.stats,.meta-grid.stats.five,.meta-grid.stats.three{grid-template-columns:1fr 1fr;}
   .card-panel{padding:32px 24px;}
   .steps{display:none;}
   .portal-grid{grid-template-columns:1fr;}
