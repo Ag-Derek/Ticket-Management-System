@@ -92,7 +92,7 @@ router.post('/', asyncHandler(async (req, res) => {
       }
 
       const challenge = await createChallenge({
-        ownerType: 'agent', ownerId: existing.id, email: normalizedEmail, fullName: existing.full_name
+        ownerType: 'agent', ownerId: existing.id, email: normalizedEmail, fullName: existing.full_name, ip: req.ip
       });
 
       recordAuditLog({
