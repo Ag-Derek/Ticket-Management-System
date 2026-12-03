@@ -4,6 +4,10 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Started by the `/spelling add` comment command after it commits to a PR
+  # branch, since that commit doesn't start workflows by itself
+  # (.github/workflows/spelling-commands.yml).
+  workflow_dispatch:
 
 jobs:
   test:
@@ -33,9 +37,12 @@ jobs:
       - run: npm test
 
   # Spell-check UI text, docs and comments. Words cspell doesn't know but
-  # are real (Docket, Supabase, Resend, ...) go in cspell.json.
+  # are real (Docket, Supabase, Resend, ...) go in cspell.json: comment
+  # `/spelling add <word>` on the PR to have them added there.
   # On a PR, misspellings also get inline comments with a one-click fix and
   # a summary comment listing the options (.github/scripts/spelling-review.js).
+  # A re-run started by that command (workflow_dispatch) finds the branch's
+  # open PR and updates the same comments.
   spelling:
     runs-on: ubuntu-latest
     permissions:
@@ -57,7 +64,7 @@ jobs:
           npx --yes cspell@10.4.1 --no-progress --show-suggestions --no-color 2>&1 | tee cspell-report.txt
 
       - name: Comment on the pull request
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
         uses: actions/github-script@v7
         with:
           script: |
@@ -68,4 +75,5 @@ jobs:
         if: steps.cspell.outcome == 'failure'
         run: |
           echo "Spelling issues found. See the PR comments or the 'Check spelling' step above."
+          echo "If a word is spelled correctly, comment '/spelling add <word>' on the PR to add it to cspell.json."
           exit 1

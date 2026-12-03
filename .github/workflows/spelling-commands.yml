@@ -1,0 +1,40 @@
+name: Spelling commands
+
+# Lets a maintainer add correctly spelled words (names, products, terms) to
+# cspell.json from a pull request comment, instead of editing it locally:
+#
+#   /spelling add Kofi Esi
+#
+# The words are committed to the PR's branch and CI runs again. Only people
+# with write access can use it, and only on PRs from a branch in this repo.
+# See .github/scripts/spelling-add-word.js.
+#
+# issue_comment workflows run as defined on the default branch, and this one
+# checks out the default branch only for its script: the PR's own code is
+# never checked out or run.
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: write      # commit cspell.json to the PR branch
+  pull-requests: read
+  issues: write        # reply to and react on the comment
+  actions: write       # start CI again on the branch
+
+jobs:
+  add-word:
+    # A cheap first filter; the script only acts on a line that starts with the command.
+    if: github.event.issue.pull_request && contains(github.event.comment.body, '/spelling add')
+    runs-on: ubuntu-latest
+    concurrency:
+      group: spelling-add-${{ github.event.issue.number }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const run = require('./.github/scripts/spelling-add-word.js');
+            await run({ github, context, core });
