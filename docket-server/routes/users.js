@@ -56,13 +56,15 @@ router.post('/', asyncHandler(async (req, res) => {
           ownerId: existing.id,
           email: normalizedEmail,
           fullName: existing.full_name,
-          context: { pending }
+          context: { pending },
+          ip: req.ip
         })
       : await createChallenge({
           ownerType: 'user',
           email: normalizedEmail,
           fullName: full_name.trim(),
-          context: { pending }
+          context: { pending },
+          ip: req.ip
         });
 
     recordAuditLog({
@@ -103,7 +105,7 @@ router.post('/sign-in', async (req, res) => {
       });
     }
 
-    const challenge = await createChallenge({ ownerType: 'user', ownerId: existing.id, email, fullName: existing.full_name });
+    const challenge = await createChallenge({ ownerType: 'user', ownerId: existing.id, email, fullName: existing.full_name, ip: req.ip });
 
     recordAuditLog({
       actorType: 'user',

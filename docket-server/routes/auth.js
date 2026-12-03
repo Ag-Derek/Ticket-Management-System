@@ -121,7 +121,8 @@ router.post('/login', async (req, res) => {
       ownerType: owner.ownerType,
       ownerId: owner.id,
       email: owner.email,
-      fullName: owner.full_name
+      fullName: owner.full_name,
+      ip: req.ip
     });
 
     recordAuditLog({
