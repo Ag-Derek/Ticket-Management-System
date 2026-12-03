@@ -6,8 +6,8 @@ import { downloadReportFile, renderAttachmentChips } from '../shared/attachments
 import { postInternalNote } from '../shared/comments.js';
 import { startMessageNotifier } from '../shared/notifications.js';
 import {
-  QUEUE_PAGE_SIZE, agentNameForId, assignTicket, clearPanelError, debounce, fetchTicketById,
-  fetchTicketStats, fetchTickets, fetchTicketsWithRetry, renderQueuePager,
+  QUEUE_PAGE_SIZE, agentNameForId, assignTicket, clearPanelError, debounce, fetchIncomingTickets,
+  fetchTicketById, fetchTicketStats, fetchTickets, fetchTicketsWithRetry, fmtDuration, renderQueuePager,
   renderSlaBox, replaceTicketIn, showPanelError, slaAlert, slaAlertChipHtml, ticketSignature,
   withDirectories
 } from '../shared/tickets.js';
@@ -76,6 +76,9 @@ function startAdminDashboard() {
     var adminQueueTotal = 0;
     var adminStats = null; // GET /api/tickets/stats, for the stat cards
 
+    // The open tab; Incoming is first and opens by default.
+    var adminActiveTab = 'incoming';
+
     var adminSelectedId = null;
     // The selected ticket's latest copy, kept apart from `adminTickets` so the
     // selection stays put when a page or filter change leaves it off the list.
@@ -142,10 +145,10 @@ function startAdminDashboard() {
 
     function openAdminAssignPanel(t) {
       adminAssignSelect.innerHTML = '';
-      // An escalating agent's suggested_agent_id (see openEscalatePanel) only
-      // pre-selects here when the ticket has no current assignee — an actual
-      // assignment always takes priority over a stale suggestion.
-      var preselectId = t.assignedAgentId || t.suggestedAgentId;
+      // An escalating agent's suggested_agent_id (see openEscalatePanel)
+      // pre-selects while the escalation still waits for an admin, or when
+      // the ticket has no assignee; otherwise the current assignee does.
+      var preselectId = (t.awaitingAdminSince && t.suggestedAgentId) || t.assignedAgentId || t.suggestedAgentId;
       var unassignedOpt = document.createElement('option');
       unassignedOpt.value = '';
       unassignedOpt.textContent = 'Unassigned';
@@ -154,7 +157,7 @@ function startAdminDashboard() {
       // Option values are agent ids — what PATCH /assign takes — labelled by name.
       loadAgents().forEach(function (a) {
         var opt = document.createElement('option');
-        opt.value = a.id; opt.textContent = a.name + (!t.assignedAgentId && a.id === t.suggestedAgentId ? ' (suggested)' : '');
+        opt.value = a.id; opt.textContent = a.name + (a.id === t.suggestedAgentId && a.id !== t.assignedAgentId ? ' (suggested)' : '');
         if (a.id === preselectId) opt.selected = true;
         adminAssignSelect.appendChild(opt);
       });
@@ -175,7 +178,11 @@ function startAdminDashboard() {
       var t = currentAdminTicket();
       if (!t) return;
       var toId = adminAssignSelect.value; // '' means the Unassigned option was picked
-      if (toId === (t.assignedAgentId || '')) { closeAdminAssignPanel(); return; }
+      // Confirming the same agent is a no-op, except on an escalation still
+      // waiting for an admin: keeping it with that agent routes it, and
+      // takes it off the Incoming tab.
+      var sameAgent = toId === (t.assignedAgentId || '');
+      if (sameAgent && !(toId && t.awaitingAdminSince)) { closeAdminAssignPanel(); return; }
 
       var from = t.assignedAgent || 'Unassigned';
       var toName = toId ? agentNameForId(toId) : null;
@@ -187,11 +194,12 @@ function startAdminDashboard() {
       assignTicket(t, toId, function (updated) {
         confirmBtn.disabled = false;
         storeAdminTicket(updated);
-        var noteText = toName
-          ? (from === 'Unassigned' ? 'Assigned to ' + toName : 'Reassigned from ' + from + ' to ' + toName)
+        var noteText = sameAgent ? 'Kept with ' + toName
+          : toName ? (from === 'Unassigned' ? 'Assigned to ' + toName : 'Reassigned from ' + from + ' to ' + toName)
           : 'Unassigned (was ' + from + ')';
         addAdminNote(updated.id, noteText + ' by an admin' + (note ? ' — ' + note : '.'));
         closeAdminAssignPanel();
+        dropFromIncoming(updated);
         renderAdminDetail(); renderAdminList(); refreshAdminConsole();
       }, function (err) {
         confirmBtn.disabled = false;
@@ -241,8 +249,9 @@ function startAdminDashboard() {
     function renderAdminDetail() {
       var dash = document.getElementById('adminDash');
       var t = currentAdminTicket();
-      if (!t) { dash.style.display = 'none'; return; }
+      if (!t) { dash.style.display = 'none'; syncDetailCard(); return; }
       dash.style.display = 'block';
+      syncDetailCard();
       closeAdminAssignPanel();
 
       document.getElementById('adminDashId').textContent = t.id;
@@ -405,9 +414,21 @@ function startAdminDashboard() {
       if (adminQueueEmptyEl) adminQueueEmptyEl.style.display = empty ? 'block' : 'none';
       if (failed || empty) {
         document.getElementById('adminDash').style.display = 'none';
+        syncDetailCard();
         return false;
       }
+      syncDetailCard();
       return true;
+    }
+
+    // The detail card holds the selected ticket and the queue's empty and
+    // load-error states. On the Incoming tab nothing may be selected yet, so
+    // the card hides rather than showing up blank.
+    function syncDetailCard() {
+      var shown = ['adminDash', 'adminQueueEmpty', 'adminQueueLoadError'].some(function (id) {
+        return document.getElementById(id).style.display === 'block';
+      });
+      document.getElementById('adminDetailCard').style.display = shown ? '' : 'none';
     }
 
     // ---- FR-4 (admin side): pick up ticket changes made elsewhere ----
@@ -436,6 +457,7 @@ function startAdminDashboard() {
     function refreshAdminConsole() {
       var seq = ++adminQueueSeq;
       loadAdminStats();
+      loadIncoming();
       fetchTickets(adminQueueQuery(), function (rows, total) {
         if (seq === adminQueueSeq) applyAdminPage(rows, total);
       });
@@ -471,6 +493,8 @@ function startAdminDashboard() {
     // ticket gives way to the first one on the page.
     function syncAdminSelection() {
       if (!adminSelectedId) {
+        // The Incoming tab picks its own first ticket (see applyIncoming).
+        if (adminActiveTab !== 'tickets') return false;
         selectAdminTicket(adminTickets[0]);
         return !!adminSelectedId;
       }
@@ -482,7 +506,7 @@ function startAdminDashboard() {
         if (adminSelectedId === id && takeSelectedAdminTicket(t)) renderAdminDetail();
       }, function (err) {
         if (adminSelectedId !== id || err.status !== 404) return;
-        selectAdminTicket(adminTickets[0]);
+        selectAdminTicket(adminActiveTab === 'incoming' ? adminIncoming[0] : adminTickets[0]);
         if (showAdminQueueState()) { renderAdminDetail(); renderAdminList(); }
       });
       return false;
@@ -495,6 +519,159 @@ function startAdminDashboard() {
       return changed;
     }
 
+    // ---- Incoming tab: tickets that need an admin to route them ----
+    // GET /api/tickets/incoming lists them most urgent first, then longest
+    // waiting, with counts over all of them, so the boxes always add up to
+    // the list (it's only cut short past the server's page cap, and says so).
+    // Reloaded with every poll; assigning a ticket takes it off at once.
+    var adminIncoming = [];
+    var adminIncomingCounts = null;
+    var adminIncomingSeq = 0;
+    var adminIncomingSignature = null;
+    var adminIncomingFailed = false;
+
+    function loadIncoming() {
+      var seq = ++adminIncomingSeq;
+      fetchIncomingTickets(function (rows, counts) {
+        if (seq === adminIncomingSeq) applyIncoming(rows, counts);
+      }, function (err) {
+        if (err && err.status === 401 && handleAuthExpired()) return;
+        // Keep showing the last good list; only a first load shows an error.
+        if (seq === adminIncomingSeq && !adminIncomingCounts) {
+          adminIncomingFailed = true;
+          renderIncoming();
+        }
+      });
+    }
+
+    function applyIncoming(rows, counts) {
+      var signature = JSON.stringify(counts) + '#' + rows.map(function (t) {
+        return t.id + '|' + ticketSignature(t) + '|' + t.waitingSince + '|' + (t.suggestedAgentId || '');
+      }).join(',');
+      adminIncoming = rows;
+      adminIncomingCounts = counts;
+      adminIncomingFailed = false;
+      if (signature === adminIncomingSignature) return;
+      adminIncomingSignature = signature;
+
+      // Opening the tab with nothing selected shows the most urgent ticket.
+      if (adminActiveTab === 'incoming' && !adminSelectedId && rows.length) {
+        selectAdminTicket(rows[0]);
+        renderAdminDetail();
+      }
+      renderIncoming();
+    }
+
+    // Takes an assigned ticket off the list straight away, rather than on
+    // the reload that follows, with the counts to match. A ticket sent back
+    // to Unassigned is still waiting, so it stays (and the reload adds it).
+    function dropFromIncoming(updated) {
+      if (updated.awaitingAdminSince) return;
+      var row = adminIncoming.filter(function (x) { return x.id === updated.id; })[0];
+      if (!row) return;
+      adminIncomingSeq++; // a reload already in flight predates the assignment
+      var complete = adminIncomingCounts && adminIncoming.length === adminIncomingCounts.total;
+      adminIncoming = adminIncoming.filter(function (x) { return x.id !== updated.id; });
+      if (adminIncomingCounts) {
+        var c = Object.assign({}, adminIncomingCounts);
+        c.total -= 1;
+        if (row.incomingReason === 'escalated') c.escalated -= 1; else c.unassigned -= 1;
+        // The oldest wait can only be worked out here when the whole list is loaded.
+        if (complete) {
+          c.oldest_waiting_since = adminIncoming.reduce(function (oldest, t) {
+            return !oldest || new Date(t.waitingSince) < new Date(oldest) ? t.waitingSince : oldest;
+          }, null);
+        }
+        adminIncomingCounts = c;
+      }
+      adminIncomingSignature = null;
+      renderIncoming();
+    }
+
+    // Why a ticket is listed, e.g. "Escalated by Esi to Tier 2 · suggests Kofi".
+    function incomingReasonText(t) {
+      if (t.incomingReason === 'escalated') {
+        var text = 'Escalated' +
+          (t.assignedAgent ? ' by ' + t.assignedAgent : '') +
+          (t.escalation && t.escalation.to ? ' to ' + t.escalation.to : '');
+        return text + (t.suggestedAgent ? ' · suggests ' + t.suggestedAgent : ' · no suggestion');
+      }
+      // Waiting since well after it was filed means it was sent back to
+      // Unassigned (by an admin, or its agent being removed).
+      var created = new Date(t.createdAt).getTime();
+      var since = new Date(t.waitingSince).getTime();
+      return since - created > 60000 ? 'Back to unassigned' : 'New · unassigned';
+    }
+
+    function selectFromIncoming(t) {
+      selectAdminTicket(t);
+      renderAdminDetail();
+      renderIncoming();
+      if (adminQueueLoaded) renderAdminList();
+    }
+
+    function renderIncoming() {
+      var counts = adminIncomingCounts;
+      var now = Date.now();
+
+      var tabCount = document.getElementById('adminIncomingTabCount');
+      var unassigned = counts ? counts.unassigned : 0;
+      tabCount.textContent = unassigned;
+      tabCount.style.display = unassigned ? '' : 'none';
+
+      document.getElementById('adminIncomingUnassigned').textContent = counts ? counts.unassigned : '—';
+      document.getElementById('adminIncomingEscalated').textContent = counts ? counts.escalated : '—';
+      document.getElementById('adminIncomingOldest').textContent =
+        counts && counts.oldest_waiting_since ? fmtDuration(now - new Date(counts.oldest_waiting_since).getTime())
+          : counts ? 'None' : '—';
+
+      var listEl = document.getElementById('adminIncomingList');
+      var moreEl = document.getElementById('adminIncomingMore');
+      listEl.innerHTML = '';
+      moreEl.style.display = 'none';
+      if (adminIncomingFailed) {
+        listEl.innerHTML = '<p class="queue-no-results">Couldn’t load incoming tickets. Retrying shortly.</p>';
+        return;
+      }
+      if (!counts) return;
+      if (!adminIncoming.length) {
+        listEl.innerHTML = '<p class="queue-no-results">Nothing needs routing right now.</p>';
+        return;
+      }
+      if (counts.total > adminIncoming.length) {
+        moreEl.textContent = 'Showing the ' + adminIncoming.length + ' most urgent of ' + counts.total + '.';
+        moreEl.style.display = 'block';
+      }
+
+      adminIncoming.forEach(function (t) {
+        var row = document.createElement('div');
+        var alertInfo = slaAlert(t, now);
+        var escalated = t.incomingReason === 'escalated';
+        row.className = 'history-row ' + adminStatusClass(t.status) + (alertInfo && alertInfo.level === 'breached' ? ' sla-breached-row' : '');
+        row.tabIndex = 0;
+        row.setAttribute('role', 'button');
+        row.setAttribute('aria-label', 'View details for ' + t.subject);
+        if (t.id === adminSelectedId) row.classList.add('active');
+        row.innerHTML =
+          '<div class="history-main">' +
+            '<p class="history-id">' + escapeHtml(t.id) + '</p>' +
+            '<p class="history-subject">' + escapeHtml(t.subject) + '</p>' +
+          '</div>' +
+          '<div class="history-meta">' +
+            '<span class="history-chip incoming-reason' + (escalated ? ' escalated' : '') + '">' + escapeHtml(incomingReasonText(t)) + '</span>' +
+            '<span class="history-chip">' + escapeHtml(t.priority) + '</span>' +
+            '<span class="history-chip">Waiting ' + escapeHtml(fmtDuration(now - new Date(t.waitingSince).getTime())) + '</span>' +
+            slaAlertChipHtml(t, now) +
+            '<span class="history-chip">' + escapeHtml(t.category) + '</span>' +
+          '</div>';
+        row.addEventListener('click', function () { selectFromIncoming(t); });
+        row.addEventListener('keydown', function (e) {
+          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectFromIncoming(t); }
+        });
+        listEl.appendChild(row);
+      });
+    }
+
     // Initial load — the agent directory first, same reason as the agent
     // queue: normalizeTicket() resolves assignee names from it. Wrapped in a
     // named function so the Retry button (shown on the failed-load state)
@@ -504,6 +681,7 @@ function startAdminDashboard() {
         var seq = ++adminQueueSeq;
         populateAssigneeFilter();
         loadAdminStats();
+        loadIncoming();
         fetchTicketsWithRetry(adminQueueQuery(), function (rows, total) {
           if (seq === adminQueueSeq) applyAdminPage(rows, total);
         }, function (err) {
@@ -520,18 +698,33 @@ function startAdminDashboard() {
 
     // Once-a-minute SLA refresh — see the matching block in the agent queue.
     setInterval(function () {
+      if (adminIncomingCounts) renderIncoming(); // the waiting times
       if (!adminQueueLoaded) return;
       renderAdminList();
       var t = currentAdminTicket();
       if (t) renderSlaBox(document.getElementById('adminDashSla'), t);
     }, 60000);
 
-    // ---- Tabs: Tickets / Agents / Audit Logs / Reports ----
+    // ---- Tabs: Incoming / Tickets / Agents / Audit Logs / Reports / Account Help ----
     document.querySelectorAll('.admin-tab').forEach(function (btn) {
       btn.addEventListener('click', function () {
         document.querySelectorAll('.admin-tab').forEach(function (b) { b.classList.remove('active'); });
         btn.classList.add('active');
         var tab = btn.dataset.tab;
+        adminActiveTab = tab;
+        // Incoming and Tickets share one ticket detail card (and so one
+        // selection and assign panel); it moves into whichever is open.
+        if (tab === 'incoming' || tab === 'tickets') {
+          document.getElementById(tab === 'incoming' ? 'adminIncomingDetailSlot' : 'adminTicketsDetailSlot')
+            .appendChild(document.getElementById('adminDetailCard'));
+          if (!adminSelectedId) {
+            selectAdminTicket(tab === 'incoming' ? adminIncoming[0] : adminTickets[0]);
+            if (tab === 'incoming' || showAdminQueueState()) renderAdminDetail();
+          }
+          if (adminIncomingCounts) renderIncoming();
+          if (adminQueueLoaded) renderAdminList();
+        }
+        document.getElementById('adminIncomingPanel').style.display = tab === 'incoming' ? '' : 'none';
         document.getElementById('adminTicketsPanel').style.display = tab === 'tickets' ? '' : 'none';
         document.getElementById('adminAgentsPanel').style.display = tab === 'agents' ? '' : 'none';
         document.getElementById('adminAuditPanel').style.display = tab === 'audit' ? '' : 'none';

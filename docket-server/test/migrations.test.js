@@ -4,7 +4,13 @@ const fs = require('fs');
 const path = require('path');
 const db = require('../db/connection');
 
-const BASELINE_SQL = fs.readFileSync(path.join(__dirname, '..', 'db', 'migrations', '001_baseline.sql'), 'utf8');
+const MIGRATIONS_DIR = path.join(__dirname, '..', 'db', 'migrations');
+const BASELINE_SQL = fs.readFileSync(path.join(MIGRATIONS_DIR, '001_baseline.sql'), 'utf8');
+// Every migration file, in the order ensureSchema runs them.
+const ALL_MIGRATIONS = fs.readdirSync(MIGRATIONS_DIR)
+  .filter((file) => /^\d+_[\w-]+\.sql$/.test(file))
+  .sort()
+  .map((file) => file.replace(/\.sql$/, ''));
 
 // A stand-in for Postgres that tracks schema_migrations and records every
 // statement. `recorded` is what the table really holds (rolled back on
@@ -44,7 +50,7 @@ function fakeDatabase(t, { applied = [], seenBeforeLock, failOn } = {}) {
   return { recorded, statements };
 }
 
-test('a fresh database runs the baseline and records it', async (t) => {
+test('a fresh database runs every migration and records each', async (t) => {
   t.mock.method(console, 'log', () => {});
   const { recorded, statements } = fakeDatabase(t);
 
@@ -52,11 +58,11 @@ test('a fresh database runs the baseline and records it', async (t) => {
 
   assert.ok(statements.some((s) => /CREATE TABLE IF NOT EXISTS schema_migrations/.test(s)));
   assert.ok(statements.includes(BASELINE_SQL));
-  assert.deepEqual([...recorded], ['001_baseline']);
+  assert.deepEqual([...recorded], ALL_MIGRATIONS);
 });
 
 test('a second boot applies nothing', async (t) => {
-  const { statements } = fakeDatabase(t, { applied: ['001_baseline'] });
+  const { statements } = fakeDatabase(t, { applied: ALL_MIGRATIONS });
 
   await db.ensureSchema();
 
@@ -75,11 +81,11 @@ test('a failing migration rolls back unrecorded and runs again next time', async
   t.mock.method(console, 'log', () => {});
   const second = fakeDatabase(t);
   await db.ensureSchema();
-  assert.deepEqual([...second.recorded], ['001_baseline']);
+  assert.deepEqual([...second.recorded], ALL_MIGRATIONS);
 });
 
 test('a file another instance applied while this one waited for the lock is skipped', async (t) => {
-  const { statements } = fakeDatabase(t, { applied: ['001_baseline'], seenBeforeLock: [] });
+  const { statements } = fakeDatabase(t, { applied: ALL_MIGRATIONS, seenBeforeLock: [] });
 
   await db.ensureSchema();
 

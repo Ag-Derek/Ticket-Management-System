@@ -176,6 +176,7 @@ router.delete('/:id', requireAuth(['admin']), async (req, res) => {
                                       THEN resolution_due_at + (now() - sla_paused_at)
                                       ELSE resolution_due_at END,
              sla_paused_at = CASE WHEN status IN ('Resolved', 'Closed') THEN sla_paused_at ELSE NULL END,
+             awaiting_admin_since = CASE WHEN status IN ('Resolved', 'Closed') THEN awaiting_admin_since ELSE now() END,
              version = version + 1,
              updated_at = now()
          WHERE assigned_agent_id = $1
