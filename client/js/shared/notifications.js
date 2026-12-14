@@ -10,7 +10,14 @@ import { readSession } from './session.js';
 // button, plus "(3) " in the tab title. The queue renderers call it after
 // each re-render so the badges survive the 4s refresh.
 var unreadState = { total: 0, tickets: {} };
-var unreadOpenChatTicket = window.location.pathname.split('/').pop() === 'ticket-chat.html'
+
+// The current page's file name, e.g. 'ticket-chat.html'. Vercel serves
+// clean URLs (/ticket-chat, see client/vercel.json), so add .html back.
+function currentPage() {
+  return window.location.pathname.split('/').pop().replace(/\.html$/, '') + '.html';
+}
+
+var unreadOpenChatTicket = currentPage() === 'ticket-chat.html'
   ? new URLSearchParams(window.location.search).get('ticket')
   : null;
 var baseDocumentTitle = document.title;
@@ -55,7 +62,7 @@ export function applyUnreadBadges() {
 // localStorage per actor, so moving between the dashboard and the chat
 // page neither replays old messages nor drops ones that arrived in between.
 export function startMessageNotifier() {
-  var page = window.location.pathname.split('/').pop();
+  var page = currentPage();
   var role = null; // 'customer' | 'agent' | 'admin' — the ticket-chat.html role values
   if (page === 'portal.html' || page === 'ticket.html') role = 'customer';
   else if (page === 'agent-dashboard.html') role = 'agent';
