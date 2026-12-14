@@ -3,6 +3,7 @@ const db = require('../db/connection');
 const { requireAuth } = require('../middleware/authenticate');
 const { asyncHandler } = require('../utils/async-handler');
 const { unreadCounts } = require('../utils/unread');
+const { incomingCall } = require('../utils/calls');
 
 const router = express.Router();
 
@@ -22,6 +23,10 @@ const MAX_MESSAGES = 20;
 // utils/unread.js) so the same poll drives the unread badges — no second
 // request per page.
 //
+// It also carries `incoming_call`: the newest voice call ringing for the
+// caller (see utils/calls.js), or null, so a ring shows up on this poll
+// rather than needing one of its own.
+//
 // Visibility follows the same rules as the chat itself: a customer sees
 // public messages on their own tickets, an agent sees everything on tickets
 // assigned to them, an admin sees everything.
@@ -31,7 +36,7 @@ router.get('/messages', requireAuth(), asyncHandler(async (req, res) => {
 
   if (!Number.isInteger(afterId) || afterId < 0) {
     const latest = await db.query('SELECT COALESCE(MAX(id), 0) AS id FROM ticket_comments');
-    return res.json({ latest_id: Number(latest.rows[0].id), messages: [], unread: await unreadCounts(req.actor) });
+    return res.json({ latest_id: Number(latest.rows[0].id), messages: [], unread: await unreadCounts(req.actor), incoming_call: await incomingCall(req.actor) });
   }
 
   // Read the ceiling first and only look up to it, so a message posted
@@ -66,7 +71,7 @@ router.get('/messages', requireAuth(), asyncHandler(async (req, res) => {
     ? messages[messages.length - 1].id
     : Math.max(afterId, ceiling);
 
-  res.json({ latest_id: latestId, messages, unread: await unreadCounts(req.actor) });
+  res.json({ latest_id: latestId, messages, unread: await unreadCounts(req.actor), incoming_call: await incomingCall(req.actor) });
 }));
 
 module.exports = router;

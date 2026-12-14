@@ -22,6 +22,7 @@ async function setUp() {
   require('./utils/auto-close').startAutoClose();
   require('./utils/rate-limit-store').startRateLimitCleanup();
   require('./utils/audit').startAuditRetention();
+  require('./utils/calls').startCallSweeper();
 }
 
 app.listen(PORT, '0.0.0.0', () => {
