@@ -156,6 +156,8 @@ app.use('/api/audit-logs', require('./routes/audit-logs'));
 app.use('/api/reports', require('./routes/reports'));
 app.use('/api/notifications', require('./routes/notifications'));
 app.use('/api/account-help', require('./routes/account-help'));
+// Voice calls (#69): /api/tickets/:ticketId/calls and /api/calls/:id/...
+app.use('/api', require('./routes/calls'));
 
 // Unknown routes: answer in the usual { error } shape rather than Express's
 // default "Cannot GET ..." HTML page, which also identifies the framework.
