@@ -478,15 +478,22 @@ h1.display{
   display:flex;flex-direction:column;max-height:280px;overflow-y:auto;
   border:1px solid var(--line);border-radius:10px;background:var(--paper-alt);
 }
-.assign-option{
-  display:flex;align-items:center;gap:10px;padding:10px 14px;margin:0;
+/* Each row sits inside .field, whose general label/input rules (block
+   labels, full-width bordered inputs) are more specific than a single
+   class, so these rules are scoped to .assign-list to win. */
+.assign-list .assign-option{
+  display:flex;align-items:center;gap:12px;padding:12px 14px;margin:0;
   font-size:14px;font-weight:500;cursor:pointer;border-bottom:1px solid var(--line);
 }
 .assign-option:last-child{border-bottom:0;}
 .assign-option:hover{background:var(--white);}
 .assign-option:has(input:checked){background:var(--white);box-shadow:inset 3px 0 0 var(--ink);}
 .assign-option:has(input:focus-visible){outline:2px solid var(--blue-2);outline-offset:-2px;}
-.assign-option input{margin:0;flex:none;}
+.assign-list .assign-option input{
+  width:16px;height:16px;margin:0;padding:0;border:0;border-radius:50%;
+  flex:none;accent-color:var(--blue-2);cursor:inherit;
+}
+.assign-list .assign-option input:focus{outline:none;}
 .assign-option .assign-name{flex:1;min-width:0;overflow-wrap:anywhere;}
 .assign-option .assign-load{font-size:12px;color:var(--muted);white-space:nowrap;}
 .assign-option.is-away{cursor:not-allowed;color:var(--muted);}
