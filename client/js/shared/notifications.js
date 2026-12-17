@@ -1,5 +1,6 @@
 import { API_BASE } from './config.js';
 import { readSession } from './session.js';
+import { handleIncomingCall } from './calls.js';
 
 // ---- Unread badges (WhatsApp-style) ----
 // The notification poll below gets { total, tickets: { id: n } } back with
@@ -185,6 +186,8 @@ export function startMessageNotifier() {
         (data.messages || []).forEach(function (m) {
           if (m.ticket_id !== openChatTicket) showToast(m);
         });
+        // A voice call ringing for this actor (see shared/calls.js).
+        handleIncomingCall(data.incoming_call || null, actor.token);
         if (data.unread) {
           unreadState = data.unread;
           applyUnreadBadges();
