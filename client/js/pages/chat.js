@@ -5,6 +5,7 @@ import { previewAttachment, readFilesAsAttachments } from '../shared/attachments
 import { fetchComments, postComment } from '../shared/comments.js';
 import { startMessageNotifier } from '../shared/notifications.js';
 import { normalizeTicket } from '../shared/tickets.js';
+import { isInCall, onCallChange, startCall } from '../shared/calls.js';
 
 startMessageNotifier();
 
@@ -217,6 +218,37 @@ function startChatPage() {
 
       renderChatMessages();
       markChatRead();
+      setUpCallButton();
+    }
+
+    // Voice calls (#70): for the ticket's customer, its assigned agent and
+    // admins, and not on Closed tickets. The server decides who is called
+    // (see routes/calls.js); a customer calls the assigned agent, so until
+    // there is one the button stays disabled.
+    function setUpCallButton() {
+      var callBtn = document.getElementById('chatCallBtn');
+      if (!callBtn || chatTicket.status === 'Closed') return;
+      if (chatRole === 'agent' && chatTicket.assignedAgentId !== chatActor.id) return;
+
+      var noAgent = chatRole === 'customer' && !chatTicket.assignedAgentId;
+      callBtn.hidden = false;
+      callBtn.title = noAgent
+        ? 'You can call once an agent is assigned to this ticket'
+        : (chatRole === 'customer' ? 'Call your support agent' : 'Call the customer');
+      function refresh() { callBtn.disabled = noAgent || isInCall(); }
+      refresh();
+      onCallChange(refresh);
+
+      callBtn.addEventListener('click', function () {
+        if (callBtn.disabled) return;
+        startCall({
+          token: chatActor.token,
+          ticketId: chatTicket.id,
+          subject: chatTicket.subject,
+          // assignedAgent can be a bare agent id when the name isn't cached.
+          title: chatRole === 'customer' ? 'Your support agent' : 'The customer'
+        });
+      });
     }
 
     // GET /api/tickets/:id — a 404 (or a bad ?ticket= param) falls through to
