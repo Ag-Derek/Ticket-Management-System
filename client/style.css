@@ -102,6 +102,44 @@ a.topbar-cta:hover{background:var(--ink);color:#fff;}
 @keyframes toast-in{from{opacity:0;transform:translateY(8px);}to{opacity:1;transform:none;}}
 @media (max-width:480px){.toast-stack{right:16px;left:16px;bottom:16px;width:auto;}}
 
+/* ---- Voice calls (shared/calls.js): incoming ring, call in progress, outcome ---- */
+.call-panel{
+  position:fixed;top:20px;right:20px;z-index:1100;
+  width:320px;max-width:calc(100vw - 32px);
+  background:var(--ink);color:#fff;border-radius:18px;padding:18px 18px 16px;
+  box-shadow:0 18px 40px rgba(21,20,15,.35);animation:toast-in .25s ease;
+}
+.call-panel[hidden]{display:none;}
+.call-panel p{margin:0;}
+.call-panel-ringing{animation:toast-in .25s ease,call-ring 1.6s ease-in-out infinite;}
+@keyframes call-ring{0%,100%{box-shadow:0 18px 40px rgba(21,20,15,.35),0 0 0 0 rgba(19,138,62,.55);}50%{box-shadow:0 18px 40px rgba(21,20,15,.35),0 0 0 10px rgba(19,138,62,0);}}
+@media (prefers-reduced-motion:reduce){.call-panel,.call-panel-ringing{animation:none;}}
+.call-eyebrow{font-family:'IBM Plex Mono',monospace;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:#B9B6AA;}
+.call-title{font-size:17px;font-weight:600;margin-top:4px !important;}
+.call-sub{font-size:13px;color:#D9D6C9;margin-top:2px !important;word-break:break-word;}
+.call-status{display:flex;justify-content:space-between;gap:10px;font-size:13.5px;margin-top:12px !important;color:#EDEBE4;}
+.call-status-ok .call-status-text{color:#7FD89B;}
+.call-status-bad .call-status-text{color:#FFB3A8;}
+.call-timer{font-family:'IBM Plex Mono',monospace;font-variant-numeric:tabular-nums;}
+.call-actions{display:flex;gap:8px;margin-top:14px;}
+.call-btn{
+  flex:1;font-family:'Inter',sans-serif;font-size:13.5px;font-weight:600;
+  padding:10px 14px;border-radius:999px;border:1.5px solid transparent;cursor:pointer;color:#fff;
+}
+.call-btn:focus-visible{outline:2px solid #fff;outline-offset:2px;}
+.call-btn:disabled{opacity:.45;cursor:not-allowed;}
+.call-btn-accept{background:#138A3E;}
+.call-btn-accept:hover{background:#0F7434;}
+.call-btn-end{background:#B3261E;}
+.call-btn-end:hover{background:#951F18;}
+.call-btn-mute,.call-btn-close{background:transparent;border-color:#6B6A61;}
+.call-btn-mute:hover,.call-btn-close:hover{border-color:#fff;}
+.call-btn-mute[aria-pressed="true"]{background:#fff;color:var(--ink);border-color:#fff;}
+@media (max-width:480px){.call-panel{top:16px;right:16px;left:16px;width:auto;}}
+.chat-head-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end;}
+.btn-call{padding:8px 16px;}
+.btn-call[hidden]{display:none;}
+
 /* ---- Unread message badges (WhatsApp-style count bubbles) ---- */
 .unread-badge{
   display:inline-flex;align-items:center;justify-content:center;
