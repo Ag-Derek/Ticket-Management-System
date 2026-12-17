@@ -28,7 +28,8 @@ test('Netlify sends security headers for every frontend path', () => {
   assert.match(headers, /^  X-Frame-Options: DENY$/m);
   assert.match(headers, /^  X-Content-Type-Options: nosniff$/m);
   assert.match(headers, /^  Referrer-Policy: strict-origin-when-cross-origin$/m);
-  assert.match(headers, /^  Permissions-Policy: geolocation=\(\), camera=\(\), microphone=\(\)$/m);
+  // The microphone is for in-app voice calls (#70), on Docket's own pages only.
+  assert.match(headers, /^  Permissions-Policy: geolocation=\(\), camera=\(\), microphone=\(self\)$/m);
   assert.match(headers, /^  Cross-Origin-Opener-Policy: same-origin$/m);
 });
 
