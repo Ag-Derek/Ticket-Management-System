@@ -8,7 +8,7 @@
 // ids look like AGT-000001, so it can't clash with a real one.
 const UNASSIGNED = 'unassigned';
 
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const { isIsoDate } = require('./date-range');
 
 // Escapes LIKE wildcards so a search for "50%" or "a_b" matches literally.
 function likePattern(text) {
@@ -52,10 +52,7 @@ function buildTicketFilters(actor, query = {}) {
   if (query.priority) add('t.priority = ?', query.priority);
 
   if (query.created_on) {
-    // The round trip catches dates like 2026-02-31, which Date would roll
-    // over into March but Postgres refuses.
-    const day = DATE_RE.test(query.created_on) ? new Date(`${query.created_on}T00:00:00Z`) : null;
-    if (!day || Number.isNaN(day.getTime()) || day.toISOString().slice(0, 10) !== query.created_on) {
+    if (!isIsoDate(query.created_on)) {
       return { error: 'created_on must be a date in YYYY-MM-DD form' };
     }
     add("(t.created_at AT TIME ZONE 'UTC')::date = ?::date", query.created_on);
