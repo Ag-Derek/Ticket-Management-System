@@ -8,9 +8,23 @@ const { requireAuth } = require('../middleware/authenticate');
 const { asyncHandler } = require('../utils/async-handler');
 const { toCsv, toPdf, toDocx } = require('../utils/report-generators');
 const { RESOLUTION_STATE_SQL } = require('../utils/sla');
-const { dateRange } = require('../utils/date-range');
+const { dateRange, parseDateRange } = require('../utils/date-range');
 
 const router = express.Router();
+
+// Most rows one export may hold. Every format is built whole in memory, and
+// PDF and Word cost far more per row than CSV, so they get a lower cap. Over
+// the cap the export is refused with a 400 rather than cut short, so an
+// admin never gets a report that silently leaves rows out.
+const EXPORT_ROW_LIMITS = { csv: 50000, pdf: 5000, docx: 5000 };
+const FORMAT_NAMES = { csv: 'CSV', pdf: 'PDF', docx: 'Word' };
+
+function tooManyRowsMessage(format) {
+  const limit = EXPORT_ROW_LIMITS[format];
+  const csvHint = format === 'csv' ? '' : ', or download it as CSV, which allows up to 50,000';
+  return `This report has more than ${limit.toLocaleString('en-US')} rows, the most a ${FORMAT_NAMES[format]} ` +
+    `export can hold. Narrow the date range or filters${csvHint}.`;
+}
 
 const SLA_STATE_LABELS = { met: 'Met', breached: 'Breached', pending: 'In progress' };
 
@@ -60,8 +74,11 @@ const AUDIT_COLUMNS = [
 
 // GET /api/reports/summary?from=&to=
 router.get('/summary', requireAuth(['admin']), asyncHandler(async (req, res) => {
+  const dates = parseDateRange(req.query);
+  if (dates.error) return res.status(400).json({ error: dates.error });
+
   const params = [];
-  const range = dateRange(req.query, params);
+  const range = dateRange(dates, params);
   const where = `WHERE 1=1${range('created_at')}`;
   // Same range for the agent workload join. It needs the t. prefix because
   // agents has its own created_at.
@@ -165,6 +182,16 @@ router.get('/export', requireAuth(['admin']), asyncHandler(async (req, res) => {
   if (!['csv', 'pdf', 'docx'].includes(format)) {
     return res.status(400).json({ error: 'format must be "csv", "pdf", or "docx"' });
   }
+  const dates = parseDateRange(req.query);
+  if (dates.error) return res.status(400).json({ error: dates.error });
+
+  // One row past the cap is enough to tell the range is too big, without
+  // loading all of it.
+  const limit = EXPORT_ROW_LIMITS[format];
+  const withLimit = (sql, params) => {
+    params.push(limit + 1);
+    return `${sql} LIMIT $${params.length}`;
+  };
 
   let rows, columns, title;
 
@@ -177,14 +204,14 @@ router.get('/export', requireAuth(['admin']), asyncHandler(async (req, res) => {
                LEFT JOIN users u ON u.id = t.user_id
                LEFT JOIN agents a ON a.id = t.assigned_agent_id
                WHERE 1=1`;
-    sql += dateRange(req.query, params)('t.created_at');
+    sql += dateRange(dates, params)('t.created_at');
     if (status) { params.push(status); sql += ` AND t.status = $${params.length}`; }
     if (category) { params.push(category); sql += ` AND t.category = $${params.length}`; }
     if (priority) { params.push(priority); sql += ` AND t.priority = $${params.length}`; }
     if (assigned_agent_id) { params.push(assigned_agent_id); sql += ` AND t.assigned_agent_id = $${params.length}`; }
     sql += ' ORDER BY t.created_at DESC';
 
-    const result = await db.query(sql, params);
+    const result = await db.query(withLimit(sql, params), params);
     rows = result.rows;
     columns = TICKET_COLUMNS;
     title = 'Ticket report';
@@ -192,16 +219,20 @@ router.get('/export', requireAuth(['admin']), asyncHandler(async (req, res) => {
     const { actor_type, action, entity_type } = req.query;
     const params = [];
     let sql = 'SELECT * FROM audit_logs WHERE 1=1';
-    sql += dateRange(req.query, params)('created_at');
+    sql += dateRange(dates, params)('created_at');
     if (actor_type) { params.push(actor_type); sql += ` AND actor_type = $${params.length}`; }
     if (action) { params.push(action); sql += ` AND action = $${params.length}`; }
     if (entity_type) { params.push(entity_type); sql += ` AND entity_type = $${params.length}`; }
     sql += ' ORDER BY created_at DESC';
 
-    const result = await db.query(sql, params);
+    const result = await db.query(withLimit(sql, params), params);
     rows = result.rows;
     columns = AUDIT_COLUMNS;
     title = 'Audit log report';
+  }
+
+  if (rows.length > limit) {
+    return res.status(400).json({ error: tooManyRowsMessage(format) });
   }
 
   const stamp = new Date().toISOString().slice(0, 10);
