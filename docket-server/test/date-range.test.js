@@ -45,3 +45,27 @@ test('two columns on one range share the same parameters, as the summary does', 
   assert.equal(range('t.created_at'), ' AND t.created_at >= $1::date AND t.created_at < $2::date + 1');
   assert.equal(params.length, 2);
 });
+
+const { parseDateRange, isIsoDate } = require('../utils/date-range');
+
+test('parseDateRange keeps valid dates and skips blank ones', () => {
+  assert.deepEqual(parseDateRange({ from: '2026-11-01', to: '2026-11-20' }), { from: '2026-11-01', to: '2026-11-20' });
+  assert.deepEqual(parseDateRange({ from: '', to: '2026-11-20' }), { to: '2026-11-20' });
+  assert.deepEqual(parseDateRange({}), {});
+  assert.deepEqual(parseDateRange(), {});
+});
+
+test('parseDateRange names the bad value instead of letting Postgres throw', () => {
+  assert.deepEqual(parseDateRange({ from: 'abc' }), { error: 'from must be a date in YYYY-MM-DD form' });
+  assert.deepEqual(parseDateRange({ from: '2026-11-01', to: '2026-02-31' }), { error: 'to must be a date in YYYY-MM-DD form' });
+  // ?to=a&to=b arrives as an array.
+  assert.ok(parseDateRange({ to: ['2026-11-01', '2026-11-02'] }).error);
+});
+
+test('isIsoDate accepts only real days in YYYY-MM-DD form', () => {
+  assert.equal(isIsoDate('2026-11-20'), true);
+  assert.equal(isIsoDate('2028-02-29'), true);
+  for (const bad of ['2026-02-29', '2026-13-01', '2026-1-5', '20/11/2026', '2026-11-20T00:00', '', undefined, 20261120]) {
+    assert.equal(isIsoDate(bad), false, String(bad));
+  }
+});
